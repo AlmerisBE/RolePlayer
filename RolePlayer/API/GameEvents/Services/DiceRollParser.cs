@@ -27,7 +27,8 @@ public class DiceRollParser : IDiceRollParser {
                                messageText.Contains("obtenez", StringComparison.OrdinalIgnoreCase) ||
                                messageText.Contains("obtient", StringComparison.OrdinalIgnoreCase) ||
                                messageText.Contains("jetez", StringComparison.OrdinalIgnoreCase) ||
-                               messageText.Contains("面ダイス", StringComparison.OrdinalIgnoreCase);
+                               messageText.Contains("面ダイス", StringComparison.OrdinalIgnoreCase) ||
+                               Regex.IsMatch(messageText, @"\(1-\d+\)");
 
         if (isReverseFormat) {
             maxRoll = firstNum;

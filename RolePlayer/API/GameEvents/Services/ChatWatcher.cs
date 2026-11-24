@@ -89,7 +89,13 @@ public class ChatWatcher : IGameEventWatcher {
         return sb.ToString();
     }
 
+    private static readonly Regex CustomDiceCommandPattern = new(
+        @"(lancer d(?:e|'un) dé(?:\s+\d+)?\s*!|\(1-\d+\)\s*\d+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private bool IsFallbackDiceRoll(string messageText) {
+        if (CustomDiceCommandPattern.IsMatch(messageText)) return true;
+
         if (this.dynamicDicePatterns == null || this.dynamicDicePatterns.Count == 0) {
             string lowerText = messageText.ToLowerInvariant();
             return lowerText.Contains("you roll") || lowerText.Contains("obtenez") || lowerText.Contains("würfelst");
