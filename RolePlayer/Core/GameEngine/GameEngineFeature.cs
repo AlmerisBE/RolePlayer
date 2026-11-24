@@ -17,6 +17,7 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IDefaultGameTemplate, NaughtyGamesTemplate>();
 
         services.AddSingleton<IGameTemplateProvider, DefaultGameTemplateProvider>();
+        services.AddSingleton<ISystemMessageTracker, SystemMessageTracker>();
 
         services.AddSingleton<IGameLibraryService, GameLibraryService>();
         services.AddSingleton<IGameSerializerService, GameSerializerService>();

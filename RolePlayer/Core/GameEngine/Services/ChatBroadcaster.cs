@@ -13,18 +13,24 @@ public class ChatBroadcaster : IChatBroadcaster, IDisposable {
     private IChatGui chatGui;
     private ILoggerService logger;
     private IFramework framework;
+    private ISystemMessageTracker systemMessageTracker;
 
     private ConcurrentQueue<(string Message, GameChatChannel Channel)> messageQueue = new();
-
     private DateTime lastBroadcastTime = DateTime.MinValue;
-
     private readonly TimeSpan broadcastDelay = TimeSpan.FromSeconds(1.5);
 
-    public ChatBroadcaster(INativeExecutionService nativeExecution, IChatGui chatGui, ILoggerService logger, IFramework framework) {
+    public ChatBroadcaster(
+        INativeExecutionService nativeExecution,
+        IChatGui chatGui,
+        ILoggerService logger,
+        IFramework framework,
+        ISystemMessageTracker systemMessageTracker) {
+
         this.nativeExecution = nativeExecution;
         this.chatGui = chatGui;
         this.logger = logger;
         this.framework = framework;
+        this.systemMessageTracker = systemMessageTracker;
 
         this.framework.Update += this.OnFrameworkUpdate;
     }
@@ -43,6 +49,15 @@ public class ChatBroadcaster : IChatBroadcaster, IDisposable {
 
             if (trimmed.StartsWith("<wait", StringComparison.OrdinalIgnoreCase)) continue;
 
+            string trackableText = trimmed;
+            if (trimmed.StartsWith("/")) {
+                int firstSpace = trimmed.IndexOf(' ');
+                if (firstSpace != -1 && firstSpace < trimmed.Length - 1) {
+                    trackableText = trimmed.Substring(firstSpace + 1).Trim();
+                }
+            }
+
+            this.systemMessageTracker.TrackMessage(trackableText);
             this.messageQueue.Enqueue((trimmed, channel));
         }
 

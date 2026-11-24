@@ -22,6 +22,8 @@ public class ChatWatcher : IGameEventWatcher {
     private IDiceRollParser diceParser;
     private IPlayerNameNormalizer nameNormalizer;
     private IDicePatternProvider dicePatternProvider;
+    private ISystemMessageTracker systemMessageTracker;
+
     private HashSet<string> participants = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<Regex> dynamicDicePatterns;
     private bool isWatching;
@@ -35,7 +37,8 @@ public class ChatWatcher : IGameEventWatcher {
         ILoggerService logger,
         IDiceRollParser diceParser,
         IPlayerNameNormalizer nameNormalizer,
-        IDicePatternProvider dicePatternProvider) {
+        IDicePatternProvider dicePatternProvider,
+        ISystemMessageTracker systemMessageTracker) {
 
         this.chatGui = chatGui;
         this.objectTable = objectTable;
@@ -43,6 +46,7 @@ public class ChatWatcher : IGameEventWatcher {
         this.diceParser = diceParser;
         this.nameNormalizer = nameNormalizer;
         this.dicePatternProvider = dicePatternProvider;
+        this.systemMessageTracker = systemMessageTracker;
 
         this.dynamicDicePatterns = this.dicePatternProvider.GetLocalizedDicePatterns();
     }
@@ -112,6 +116,9 @@ public class ChatWatcher : IGameEventWatcher {
         string messageText = message.Message.TextValue;
         string textLower = messageText.ToLowerInvariant();
 
+        // System message self-filtering block
+        if (this.systemMessageTracker.IsSystemMessage(messageText)) return;
+
         if (messageText.TrimStart().StartsWith("[")) return;
 
         bool isDiceRollLogKind = false;
@@ -122,8 +129,6 @@ public class ChatWatcher : IGameEventWatcher {
         }
         catch { }
 
-        // Security check: Only the game client can generate IconPayloads. 
-        // This validates /dice commands sent in standard chat channels (Party, FC, Say).
         bool hasIconPayload = message.Message.Payloads.Any(p => p is IconPayload);
 
         if (isDiceRollLogKind || (hasIconPayload && this.IsFallbackDiceRoll(messageText))) {
