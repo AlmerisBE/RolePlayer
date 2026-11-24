@@ -3,6 +3,7 @@
 using Dalamud.Plugin.Services;
 using NSubstitute;
 using RolePlayer.API.Interop.Contracts;
+using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using RolePlayer.Core.GameEngine.Services;
 using RolePlayer.Core.Logging.Contracts;
@@ -17,8 +18,9 @@ public class ChatBroadcasterTests {
         var mockChatGui = Substitute.For<IChatGui>();
         var mockLogger = Substitute.For<ILoggerService>();
         var mockFramework = Substitute.For<IFramework>();
+        var mockSystemMessageTracker = Substitute.For<ISystemMessageTracker>();
 
-        using var broadcaster = new ChatBroadcaster(mockExecution, mockChatGui, mockLogger, mockFramework);
+        using var broadcaster = new ChatBroadcaster(mockExecution, mockChatGui, mockLogger, mockFramework, mockSystemMessageTracker);
 
         broadcaster.Broadcast("Hello World", GameChatChannel.Party);
 
@@ -31,8 +33,9 @@ public class ChatBroadcasterTests {
         var mockChatGui = Substitute.For<IChatGui>();
         var mockLogger = Substitute.For<ILoggerService>();
         var mockFramework = Substitute.For<IFramework>();
+        var mockSystemMessageTracker = Substitute.For<ISystemMessageTracker>();
 
-        using var broadcaster = new ChatBroadcaster(mockExecution, mockChatGui, mockLogger, mockFramework);
+        using var broadcaster = new ChatBroadcaster(mockExecution, mockChatGui, mockLogger, mockFramework, mockSystemMessageTracker);
 
         broadcaster.Broadcast("Message 1", GameChatChannel.Say);
         broadcaster.Broadcast("Message 2", GameChatChannel.Say);

@@ -8,6 +8,7 @@ using Dalamud.Plugin.Services;
 using NSubstitute;
 using RolePlayer.API.GameEvents.Contracts;
 using RolePlayer.API.GameEvents.Services;
+using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using RolePlayer.Core.Logging.Contracts;
 using System.Collections.Generic;
@@ -22,10 +23,11 @@ public class ChatWatcherTests {
         var mockDiceParser = Substitute.For<IDiceRollParser>();
         var mockNameNormalizer = Substitute.For<IPlayerNameNormalizer>();
         var mockDicePattern = Substitute.For<IDicePatternProvider>();
+        var mockSystemMessageTracker = Substitute.For<ISystemMessageTracker>();
 
         mockNameNormalizer.Normalize(Arg.Any<string>()).Returns(callInfo => callInfo.Arg<string>());
 
-        using var watcher = new ChatWatcher(mockChatGui, mockObjectTable, mockLogger, mockDiceParser, mockNameNormalizer, mockDicePattern);
+        using var watcher = new ChatWatcher(mockChatGui, mockObjectTable, mockLogger, mockDiceParser, mockNameNormalizer, mockDicePattern, mockSystemMessageTracker);
 
         watcher.SetParticipants(new List<string> { "John Doe" });
         watcher.Start();
@@ -56,6 +58,7 @@ public class ChatWatcherTests {
         var mockDiceParser = Substitute.For<IDiceRollParser>();
         var mockNameNormalizer = Substitute.For<IPlayerNameNormalizer>();
         var mockDicePattern = Substitute.For<IDicePatternProvider>();
+        var mockSystemMessageTracker = Substitute.For<ISystemMessageTracker>();
 
         mockNameNormalizer.Normalize(Arg.Any<string>()).Returns(callInfo => callInfo.Arg<string>());
 
@@ -66,7 +69,7 @@ public class ChatWatcherTests {
                 return true;
             });
 
-        using var watcher = new ChatWatcher(mockChatGui, mockObjectTable, mockLogger, mockDiceParser, mockNameNormalizer, mockDicePattern);
+        using var watcher = new ChatWatcher(mockChatGui, mockObjectTable, mockLogger, mockDiceParser, mockNameNormalizer, mockDicePattern, mockSystemMessageTracker);
         watcher.Start();
 
         GameEvent? capturedEvent = null;
