@@ -34,6 +34,7 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
     private IReadOnlyDictionary<string, string> modNamesCache = new Dictionary<string, string>();
     private string penumbraRootPath = string.Empty;
 
+    private readonly object stateLock = new();
     private List<uint> trackedEmotes = new();
     private Dictionary<uint, string> trackedModStates = new();
     private int frameCounter = 0;
@@ -85,32 +86,41 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
     }
 
     private void TriggerRefresh() {
-        this.trackedEmotes.Clear();
-        this.trackedModStates.Clear();
+        lock (this.stateLock) {
+            this.trackedEmotes.Clear();
+            this.trackedModStates.Clear();
+            this.pollIndex = 0;
+        }
+
         this.ModStateChanged?.Invoke();
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
-        if (this.trackedEmotes.Count == 0 || this.objectTable.LocalPlayer == null) return;
+        if (this.objectTable.LocalPlayer == null) return;
 
         this.frameCounter++;
         if (this.frameCounter < 30) return;
         this.frameCounter = 0;
 
-        if (this.pollIndex >= this.trackedEmotes.Count) this.pollIndex = 0;
+        uint emoteId;
+        string? cachedModName;
 
-        uint emoteId = this.trackedEmotes[this.pollIndex];
-        string cachedModName = this.trackedModStates[emoteId];
+        lock (this.stateLock) {
+            if (this.trackedEmotes.Count == 0) return;
+            if (this.pollIndex >= this.trackedEmotes.Count) this.pollIndex = 0;
+
+            emoteId = this.trackedEmotes[this.pollIndex];
+            this.pollIndex++;
+
+            if (!this.trackedModStates.TryGetValue(emoteId, out cachedModName)) return;
+        }
+
         string currentModName = this.ResolveEffectiveModName(emoteId);
 
         if (!string.Equals(cachedModName, currentModName, StringComparison.OrdinalIgnoreCase)) {
             this.logger.Debug($"[PenumbraIpcProvider] Smart polling detected effective mod change for emote {emoteId} (e.g. Hierarchy/Inheritance). Triggering refresh.");
             this.TriggerRefresh();
-            this.pollIndex = 0;
-            return;
         }
-
-        this.pollIndex++;
     }
 
     private void UpdateModCache() {
@@ -126,9 +136,7 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
 
             var newCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var kvp in mods) {
-                newCache[kvp.Key] = kvp.Value;
-            }
+            foreach (var kvp in mods) newCache[kvp.Key] = kvp.Value;
 
             this.modNamesCache = newCache;
         }
@@ -151,11 +159,11 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
     public string GetModNameModifyingEmote(uint emoteId) {
         string modName = this.ResolveEffectiveModName(emoteId);
 
-        if (!this.trackedModStates.ContainsKey(emoteId)) {
-            this.trackedEmotes.Add(emoteId);
+        lock (this.stateLock) {
+            if (!this.trackedModStates.ContainsKey(emoteId)) this.trackedEmotes.Add(emoteId);
+            this.trackedModStates[emoteId] = modName;
         }
 
-        this.trackedModStates[emoteId] = modName;
         return modName;
     }
 
@@ -163,6 +171,7 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
         if (!this.IsEnabled()) return string.Empty;
 
         var gamePaths = this.emotePathProvider.GetEmoteGamePaths(emoteId);
+        if (gamePaths == null) return string.Empty;
 
         foreach (var gamePath in gamePaths) {
             if (string.IsNullOrEmpty(gamePath)) continue;
