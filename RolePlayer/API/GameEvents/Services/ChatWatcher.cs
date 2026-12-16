@@ -15,7 +15,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
-public class ChatWatcher : IGameEventWatcher {
+public partial class ChatWatcher : IGameEventWatcher {
     private IChatGui chatGui;
     private IObjectTable objectTable;
     private ILoggerService logger;
@@ -30,6 +30,9 @@ public class ChatWatcher : IGameEventWatcher {
 
     public event Action<GameEvent>? EventFired;
     public bool RestrictToParticipants { get; set; } = true;
+
+    [GeneratedRegex(@"(lancer d(?:e|'un) dé(?:\s+\d+)?\s*!|\(1-\d+\)\s*\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CustomDiceCommandRegex();
 
     public ChatWatcher(
         IChatGui chatGui,
@@ -83,37 +86,29 @@ public class ChatWatcher : IGameEventWatcher {
         return sb.ToString();
     }
 
-    private static readonly Regex CustomDiceCommandPattern = new(
-        @"(lancer d(?:e|'un) dé(?:\s+\d+)?\s*!|\(1-\d+\)\s*\d+)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     private bool IsFallbackDiceRoll(string messageText) {
-        if (CustomDiceCommandPattern.IsMatch(messageText)) return true;
+        if (CustomDiceCommandRegex().IsMatch(messageText)) return true;
 
-        if (this.dynamicDicePatterns == null || this.dynamicDicePatterns.Count == 0) {
-            string lowerText = messageText.ToLowerInvariant();
-            return lowerText.Contains("you roll") || lowerText.Contains("obtenez") || lowerText.Contains("würfelst");
-        }
+        if (this.dynamicDicePatterns == null || this.dynamicDicePatterns.Count == 0)
+            return messageText.Contains("you roll", StringComparison.OrdinalIgnoreCase) ||
+                   messageText.Contains("obtenez", StringComparison.OrdinalIgnoreCase) ||
+                   messageText.Contains("würfelst", StringComparison.OrdinalIgnoreCase);
 
-        foreach (var regex in this.dynamicDicePatterns)
-            if (regex.IsMatch(messageText)) return true;
-
-        return false;
+        return this.dynamicDicePatterns.Any(regex => regex.IsMatch(messageText));
     }
 
-    private bool IsLocalPlayerRoll(string textLower) {
-        return textLower.Contains("you roll") ||
-               textLower.Contains("vous obtenez") ||
-               textLower.Contains("vous jetez") ||
-               textLower.Contains("du würfelst") ||
-               textLower.Contains("を出した");
+    private static bool IsLocalPlayerRoll(string messageText) {
+        return messageText.Contains("you roll", StringComparison.OrdinalIgnoreCase) ||
+               messageText.Contains("vous obtenez", StringComparison.OrdinalIgnoreCase) ||
+               messageText.Contains("vous jetez", StringComparison.OrdinalIgnoreCase) ||
+               messageText.Contains("du würfelst", StringComparison.OrdinalIgnoreCase) ||
+               messageText.Contains("を出した", StringComparison.Ordinal);
     }
 
     private void OnChatMessage(IChatMessage message) {
         if (message.Message == null) return;
 
         string messageText = message.Message.TextValue;
-        string textLower = messageText.ToLowerInvariant();
 
         if (this.systemMessageTracker.IsSystemMessage(messageText)) return;
 
@@ -128,7 +123,7 @@ public class ChatWatcher : IGameEventWatcher {
         bool hasIconPayload = message.Message.Payloads.Any(p => p is IconPayload);
 
         if (isDiceRollLogKind || (hasIconPayload && this.IsFallbackDiceRoll(messageText))) {
-            this.HandleDiceRoll(message, messageText, textLower);
+            this.HandleDiceRoll(message, messageText);
             return;
         }
 
@@ -148,33 +143,24 @@ public class ChatWatcher : IGameEventWatcher {
         }
     }
 
-    private void HandleDiceRoll(IChatMessage message, string messageText, string textLower) {
+    private void HandleDiceRoll(IChatMessage message, string messageText) {
         this.logger.Debug($"[ChatWatcher] Handling dice roll string: '{messageText}'");
 
         if (this.diceParser.TryParse(messageText, out int roll, out int maxRoll)) {
             string sender = this.nameNormalizer.Normalize(this.ExtractTextWithCrossWorld(message.Sender));
 
             if (string.IsNullOrEmpty(sender)) {
-                foreach (var payload in message.Message.Payloads) {
-                    if (payload is PlayerPayload pp) {
-                        sender = this.nameNormalizer.Normalize(pp.PlayerName);
-                        break;
-                    }
-                }
+                var playerPayload = message.Message.Payloads.OfType<PlayerPayload>().FirstOrDefault();
+                if (playerPayload != null) sender = this.nameNormalizer.Normalize(playerPayload.PlayerName);
             }
 
             if (string.IsNullOrEmpty(sender) || !this.participants.Contains(sender)) {
                 string normalizedMessageText = this.ExtractTextWithCrossWorld(message.Message);
-
-                foreach (var p in this.participants) {
-                    if (normalizedMessageText.Contains(p, StringComparison.OrdinalIgnoreCase)) {
-                        sender = p;
-                        break;
-                    }
-                }
+                var matchedParticipant = this.participants.FirstOrDefault(p => normalizedMessageText.Contains(p, StringComparison.OrdinalIgnoreCase));
+                if (matchedParticipant != null) sender = matchedParticipant;
             }
 
-            if (string.IsNullOrEmpty(sender) && this.IsLocalPlayerRoll(textLower) && this.objectTable.LocalPlayer != null)
+            if (string.IsNullOrEmpty(sender) && IsLocalPlayerRoll(messageText) && this.objectTable.LocalPlayer != null)
                 sender = this.nameNormalizer.Normalize(this.objectTable.LocalPlayer.Name.TextValue);
 
             if (!string.IsNullOrEmpty(sender)) {
@@ -185,13 +171,9 @@ public class ChatWatcher : IGameEventWatcher {
                     MaxRoll = maxRoll
                 });
             }
-            else {
-                this.logger.Warning("[ChatWatcher] Failed to resolve a sender for the dice roll.");
-            }
+            else this.logger.Warning("[ChatWatcher] Failed to resolve a sender for the dice roll.");
         }
-        else {
-            this.logger.Warning($"[ChatWatcher] Failed to parse dice roll message: '{messageText}'");
-        }
+        else this.logger.Warning($"[ChatWatcher] Failed to parse dice roll message: '{messageText}'");
     }
 
     public void Dispose() {

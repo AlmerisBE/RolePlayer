@@ -34,4 +34,16 @@ public class DiceRollParserTests {
         Assert.Equal(expectedRoll, roll);
         Assert.Equal(expectedMax, maxRoll);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("No numbers here")]
+    [InlineData("Overflow 99999999999999999999999")]
+    public void TryParse_WithInvalidOrOverflowingInput_ReturnsFalseWithoutThrowing(string message) {
+        var parser = new DiceRollParser();
+
+        bool success = parser.TryParse(message, out _, out _);
+
+        Assert.False(success);
+    }
 }

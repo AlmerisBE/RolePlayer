@@ -10,8 +10,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
-public unsafe class NativeExecutionService : INativeExecutionService, IDisposable {
+public unsafe partial class NativeExecutionService : INativeExecutionService, IDisposable {
     private RaptureMacroModule.Macro* executionMacro = null;
+
+    [GeneratedRegex(@"<at:(\d+):(\d+):([^>]+)>", RegexOptions.CultureInvariant)]
+    private static partial Regex AutoTranslateTagRegex();
 
     public NativeExecutionService() { }
 
@@ -38,32 +41,35 @@ public unsafe class NativeExecutionService : INativeExecutionService, IDisposabl
         for (int i = 0; i < 15; i++) {
             if (i < lines.Length) {
                 var parsedBytes = this.ParseMacroLine(lines[i]);
-                fixed (byte* ptr = parsedBytes) {
+                fixed (byte* ptr = parsedBytes)
                     this.executionMacro->Lines[i].SetString(ptr);
-                }
             }
-            else {
-                this.executionMacro->Lines[i].SetString(string.Empty);
-            }
+            else this.executionMacro->Lines[i].SetString(string.Empty);
         }
 
         shellModule->ExecuteMacro(this.executionMacro);
     }
 
     private byte[] ParseMacroLine(string line) {
-        var regex = new Regex(@"<at:(\d+):(\d+):([^>]+)>");
-        var matches = regex.Matches(line);
+        if (!line.Contains("<at:", StringComparison.Ordinal)) {
+            int byteCount = Encoding.UTF8.GetByteCount(line);
+            var buffer = new byte[byteCount + 1];
+            Encoding.UTF8.GetBytes(line, 0, line.Length, buffer, 0);
+            return buffer;
+        }
+
+        var matches = AutoTranslateTagRegex().Matches(line);
 
         using var ms = new MemoryStream();
         int lastIndex = 0;
 
         foreach (Match match in matches) {
             if (match.Index > lastIndex) {
-                var textBytes = Encoding.UTF8.GetBytes(line.Substring(lastIndex, match.Index - lastIndex));
+                var textBytes = Encoding.UTF8.GetBytes(line.AsSpan(lastIndex, match.Index - lastIndex));
                 ms.Write(textBytes, 0, textBytes.Length);
             }
 
-            if (uint.TryParse(match.Groups[1].Value, out uint group) && uint.TryParse(match.Groups[2].Value, out uint key)) {
+            if (uint.TryParse(match.Groups[1].ValueSpan, out uint group) && uint.TryParse(match.Groups[2].ValueSpan, out uint key)) {
                 var payload = new AutoTranslatePayload(group, key);
                 var payloadBytes = payload.Encode();
                 ms.Write(payloadBytes, 0, payloadBytes.Length);
@@ -73,7 +79,7 @@ public unsafe class NativeExecutionService : INativeExecutionService, IDisposabl
         }
 
         if (lastIndex < line.Length) {
-            var textBytes = Encoding.UTF8.GetBytes(line.Substring(lastIndex));
+            var textBytes = Encoding.UTF8.GetBytes(line.AsSpan(lastIndex));
             ms.Write(textBytes, 0, textBytes.Length);
         }
 
