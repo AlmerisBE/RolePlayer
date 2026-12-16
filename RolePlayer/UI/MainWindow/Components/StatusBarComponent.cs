@@ -4,8 +4,8 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Emotes.Contracts;
-using RolePlayer.UI.EmoteBrowser.Contracts;
 using RolePlayer.UI.Localization.Contracts;
+using RolePlayer.UI.MainWindow.Contracts;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -15,6 +15,7 @@ public class StatusBarComponent : IDisposable {
     private IEmoteCache emoteCache;
     private IContextManagementService contextService;
     private ILocalizationService localization;
+    private IMiniHudToggle miniHudToggle;
 
     private int unlockedEmotesCount = 0;
     private int totalEmotesCount = 0;
@@ -23,12 +24,14 @@ public class StatusBarComponent : IDisposable {
         IEmoteExecutionService executionService,
         IEmoteCache emoteCache,
         IContextManagementService contextService,
-        ILocalizationService localization) {
+        ILocalizationService localization,
+        IMiniHudToggle miniHudToggle) {
 
         this.executionService = executionService;
         this.emoteCache = emoteCache;
         this.contextService = contextService;
         this.localization = localization;
+        this.miniHudToggle = miniHudToggle;
 
         this.emoteCache.CacheUpdated += this.UpdateStats;
         this.UpdateStats();
@@ -54,12 +57,24 @@ public class StatusBarComponent : IDisposable {
 
             ImGui.SameLine();
 
+            bool hudVisible = this.miniHudToggle.IsHudVisible;
+            var hudIcon = hudVisible ? FontAwesomeIcon.Eye.ToIconString() : FontAwesomeIcon.EyeSlash.ToIconString();
+            if (hudVisible) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.3f, 0.9f, 0.4f, 1.0f));
+
+            ImGui.PushFont(UiBuilder.IconFont);
+            if (ImGui.Button($"{hudIcon}##ToggleMiniHudBtn")) this.miniHudToggle.ToggleHud();
+            ImGui.PopFont();
+
+            if (hudVisible) ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("minihud_status_tooltip"));
+
+            ImGui.SameLine();
+
             var currentContext = this.contextService.GetCurrentContext();
             ImGui.SetNextItemWidth(150f);
             if (ImGui.BeginCombo("##QuickContextSwitch", currentContext.Name)) {
-                foreach (var ctx in this.contextService.GetAllContexts()) {
+                foreach (var ctx in this.contextService.GetAllContexts())
                     if (ImGui.Selectable(ctx.Name, ctx.Id == currentContext.Id)) this.contextService.SwitchContext(ctx.Id);
-                }
                 ImGui.EndCombo();
             }
 
@@ -70,7 +85,7 @@ public class StatusBarComponent : IDisposable {
 
             ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - textSize);
             ImGui.AlignTextToFramePadding();
-            ImGui.Text(statsText);
+            ImGui.TextUnformatted(statsText);
         }
         ImGui.EndChild();
     }

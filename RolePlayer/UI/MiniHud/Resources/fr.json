@@ -1,0 +1,23 @@
+{
+  "minihud_config_tab": "Mini-HUD",
+  "minihud_config_title": "Paramètres du Mini-HUD",
+  "minihud_config_enable": "Afficher l'overlay Mini-HUD",
+  "minihud_config_lock": "Verrouiller la position",
+  "minihud_config_hide_idle": "Masquer automatiquement au repos",
+  "minihud_config_hide_idle_tooltip": "Masque le Mini-HUD verrouillé lorsqu'aucune emote n'est en cours. Déverrouillez-le pour ajuster sa position au repos.",
+  "minihud_config_appearance": "Apparence & Détails",
+  "minihud_config_opacity": "Opacité de l'arrière-plan",
+  "minihud_config_show_cmd": "Afficher la commande texte",
+  "minihud_config_show_mod": "Afficher le mod Penumbra actif",
+  "minihud_config_show_duration": "Afficher la durée d'exécution",
+  "minihud_config_widgets": "Modules actifs du HUD",
+  "minihud_widget_active_emote": "Emote en cours (Joueur)",
+  "minihud_active_emote_label": "Emote active",
+  "minihud_idle": "Aucune emote en cours",
+  "minihud_no_widgets": "Aucun module HUD activé",
+  "minihud_mod_badge": "Mod : {0}",
+  "minihud_tooltip_cpose": "Cliquer pour changer de posture (/cpose)",
+  "minihud_ctx_cpose": "Changer de posture (/cpose)",
+  "minihud_ctx_hide": "Masquer le Mini-HUD (/rp hud)",
+  "minihud_status_tooltip": "Afficher / Masquer le Mini-HUD (/rp hud)"
+}

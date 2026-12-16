@@ -1,0 +1,23 @@
+{
+  "minihud_config_tab": "ミニHUD",
+  "minihud_config_title": "ミニHUDオーバーレイ設定",
+  "minihud_config_enable": "ミニHUDを表示する",
+  "minihud_config_lock": "位置をロックする",
+  "minihud_config_hide_idle": "待機中は自動的に非表示にする",
+  "minihud_config_hide_idle_tooltip": "エモート未実行時にロック中のミニHUDを隠します。ロック解除中は位置調整のため表示されます。",
+  "minihud_config_appearance": "外観と表示項目",
+  "minihud_config_opacity": "背景の不透明度",
+  "minihud_config_show_cmd": "テキストコマンドを表示",
+  "minihud_config_show_mod": "適用中のPenumbra MODを表示",
+  "minihud_config_show_duration": "エモート経過時間を表示",
+  "minihud_config_widgets": "有効なHUDモジュール",
+  "minihud_widget_active_emote": "実行中のエモート（自分）",
+  "minihud_active_emote_label": "実行中エモート",
+  "minihud_idle": "実行中のエモートなし",
+  "minihud_no_widgets": "有効なモジュールがありません",
+  "minihud_mod_badge": "MOD: {0}",
+  "minihud_tooltip_cpose": "クリックでポーズ変更 (/cpose)",
+  "minihud_ctx_cpose": "ポーズを変える (/cpose)",
+  "minihud_ctx_hide": "ミニHUDを隠す (/rp hud)",
+  "minihud_status_tooltip": "ミニHUDの表示切り替え (/rp hud)"
+}

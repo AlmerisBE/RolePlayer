@@ -3,8 +3,11 @@
 using Dalamud.Bindings.ImGui;
 using RolePlayer.UI.EmoteBrowser.Contracts;
 using RolePlayer.UI.Localization.Contracts;
+using RolePlayer.UI.MainWindow.Contracts;
 using RolePlayer.UI.MainWindow.Tabs.SubTabs;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
     private ILocalizationService localization;
@@ -19,6 +22,7 @@ public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
     private TagsConfigSubTab tagsConfigSubTab;
     private ContextsConfigSubTab contextsConfigSubTab;
     private HotkeysConfigSubTab hotkeysSubTab;
+    private IReadOnlyList<IConfigSubTab> extraSubTabs;
 
     private bool isHotbarTabActive = false;
 
@@ -29,7 +33,8 @@ public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
         TagsConfigSubTab tagsConfigSubTab,
         ContextsConfigSubTab contextsConfigSubTab,
         ILocalizationService localization,
-        HotkeysConfigSubTab hotkeysSubTab) {
+        HotkeysConfigSubTab hotkeysSubTab,
+        IEnumerable<IConfigSubTab> extraSubTabs) {
 
         this.generalConfigSubTab = generalConfigSubTab;
         this.hotbarConfigSubTab = hotbarConfigSubTab;
@@ -38,6 +43,7 @@ public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
         this.contextsConfigSubTab = contextsConfigSubTab;
         this.localization = localization;
         this.hotkeysSubTab = hotkeysSubTab;
+        this.extraSubTabs = extraSubTabs.OrderBy(t => t.SortOrder).ToList();
     }
 
     private void ResetTabStates() {
@@ -81,6 +87,14 @@ public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
                 this.ResetTabStates();
                 this.tagsConfigSubTab.Draw();
                 ImGui.EndTabItem();
+            }
+
+            foreach (var subTab in this.extraSubTabs) {
+                if (ImGui.BeginTabItem(subTab.TabName)) {
+                    this.ResetTabStates();
+                    subTab.Draw();
+                    ImGui.EndTabItem();
+                }
             }
 
             ImGui.EndTabBar();

@@ -12,8 +12,6 @@ public class LuminaEmoteProvider : IRawEmoteRepository {
     private IDataManager dataManager;
     private IUnlockSourceProvider unlockSourceProvider;
 
-    private readonly HashSet<uint> emotesWithVariations = new() { 50, 52, 53, 174 };
-
     public LuminaEmoteProvider(IDataManager dataManager, IUnlockSourceProvider unlockSourceProvider) {
         this.dataManager = dataManager;
         this.unlockSourceProvider = unlockSourceProvider;
@@ -49,7 +47,7 @@ public class LuminaEmoteProvider : IRawEmoteRepository {
                     Category = e.EmoteCategory.IsValid ? e.EmoteCategory.Value.Name.ToString() : string.Empty,
                     LocalizedCommand = localizedCommand,
                     EnglishCommand = englishCommand,
-                    HasVariations = this.emotesWithVariations.Contains(e.RowId)
+                    HasVariations = EmoteVariationRegistry.HasVariations(e.RowId)
                 };
             });
     }

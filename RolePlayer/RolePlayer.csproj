@@ -18,6 +18,10 @@
 	<ItemGroup>
 		<EmbeddedResource Include="UI\**\Resources\*.json" />
 	</ItemGroup>
+
+	<ItemGroup>
+	  <Folder Include="UI\MiniHud\Resources\" />
+	</ItemGroup>
 </Project>
 
 

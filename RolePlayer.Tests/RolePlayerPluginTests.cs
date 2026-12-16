@@ -8,6 +8,7 @@ using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.Core.Framework;
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.Macros.Engine.Contracts;
+using RolePlayer.UI.MiniHud.Contracts;
 using System.IO;
 using Xunit;
 
@@ -44,6 +45,8 @@ public class RolePlayerPluginTests {
             Assert.NotNull(serviceProvider.GetRequiredService<IEmoteCache>());
             Assert.NotNull(serviceProvider.GetRequiredService<IMacroEngine>());
             Assert.NotNull(serviceProvider.GetRequiredService<IGameSessionService>());
+            Assert.NotNull(serviceProvider.GetRequiredService<IActiveEmoteTracker>());
+            Assert.NotNull(serviceProvider.GetRequiredService<IMiniHudPresenter>());
 
             var disposeException = Record.Exception(() => serviceProvider.Dispose());
             Assert.Null(disposeException);

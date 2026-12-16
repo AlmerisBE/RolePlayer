@@ -18,6 +18,7 @@ public class PluginConfiguration : IPluginConfiguration {
     public string SelectedTheme { get; set; } = "Default";
 
     public bool EnableHotbars { get; set; } = true;
+    public MiniHudConfig MiniHud { get; set; } = new();
 
     public bool HasInstalledDefaultGames { get; set; } = false;
 }

@@ -1,0 +1,23 @@
+{
+  "minihud_config_tab": "Mini-HUD",
+  "minihud_config_title": "Mini-HUD-Einstellungen",
+  "minihud_config_enable": "Mini-HUD-Overlay aktivieren",
+  "minihud_config_lock": "Position sperren",
+  "minihud_config_hide_idle": "Automatisch ausblenden wenn inaktiv",
+  "minihud_config_hide_idle_tooltip": "Blendet das gesperrte Mini-HUD aus, solange kein Emote aktiv ist. Entsperren, um es im Ruhezustand zu verschieben.",
+  "minihud_config_appearance": "Darstellung & Details",
+  "minihud_config_opacity": "Hintergrund-Deckkraft",
+  "minihud_config_show_cmd": "Chat-Befehl anzeigen",
+  "minihud_config_show_mod": "Aktiven Penumbra-Mod anzeigen",
+  "minihud_config_show_duration": "Laufzeit des Emotes anzeigen",
+  "minihud_config_widgets": "Aktive HUD-Module",
+  "minihud_widget_active_emote": "Aktives Emote (Spieler)",
+  "minihud_active_emote_label": "Aktives Emote",
+  "minihud_idle": "Kein aktives Emote",
+  "minihud_no_widgets": "Kein HUD-Modul aktiviert",
+  "minihud_mod_badge": "Mod: {0}",
+  "minihud_tooltip_cpose": "Klicken, um die Pose zu wechseln (/cpose)",
+  "minihud_ctx_cpose": "Pose wechseln (/cpose)",
+  "minihud_ctx_hide": "Mini-HUD ausblenden (/rp hud)",
+  "minihud_status_tooltip": "RolePlayer Mini-HUD umschalten (/rp hud)"
+}
