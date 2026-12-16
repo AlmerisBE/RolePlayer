@@ -71,5 +71,6 @@
   "channel_party": "Équipe",
   "channel_alliance": "Alliance",
   "channel_freecompany": "CL",
-  "channel_custom": "Personnalisé"
+  "channel_custom": "Personnalisé",
+  "host_timer_display": "Chronomètre : {0}"
 }

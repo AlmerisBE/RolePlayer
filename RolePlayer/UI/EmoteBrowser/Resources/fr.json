@@ -54,5 +54,8 @@
   "src_item": "Objet : {0}",
   "src_default": "Emote de base",
   "src_unknown": "Source inconnue",
-  "browser_filter_hide_no_command": "Masquer les emotes sans commande"
+  "browser_filter_hide_no_command": "Masquer les emotes sans commande",
+  "browser_unknown": "Inconnu",
+  "browser_details_no_command": "Aucune commande disponible",
+  "browser_selected_count": "{0} sélectionné(s)"
 }

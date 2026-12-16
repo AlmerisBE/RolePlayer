@@ -92,7 +92,8 @@ public class GameDashboardWindow : Window {
                             if (timers != null && timers.Count > 0) {
                                 ImGui.Spacing();
                                 foreach (var timer in timers) {
-                                    ImGui.TextColored(new Vector4(1f, 0.6f, 0f, 1f), $"Chronomètre : {Math.Floor(timer.TotalMinutes):00}:{timer.Seconds:00}");
+                                    string formattedTime = $"{Math.Floor(timer.TotalMinutes):00}:{timer.Seconds:00}";
+                                    ImGui.TextColored(new Vector4(1f, 0.6f, 0f, 1f), this.localization.Translate("host_timer_display", formattedTime));
                                 }
                             }
                         }

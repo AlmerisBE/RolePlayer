@@ -7,7 +7,7 @@ public class ConfigCommand : ICommand {
     private IMainWindow mainWindow;
 
     public string CommandTrigger => "config";
-    public string Description => "Ouvre la fenêtre principale sur l'onglet de configuration.";
+    public string Description => "Opens the main window on the configuration tab.";
 
     public ConfigCommand(IMainWindow mainWindow) {
         this.mainWindow = mainWindow;

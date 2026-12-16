@@ -3,8 +3,11 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
+using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using RolePlayer.UI.Localization.Contracts;
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -12,11 +15,16 @@ public class GameStageEditorComponent {
     private ILocalizationService localization;
 
     private readonly string[] moduleTypes = { "ChatListener", "DiceListener", "EmoteListener", "TimerListener" };
-    private readonly string[] actionTypes = { "RegisterPlayer", "SetVariable", "IncrementVariable", "BroadcastScores", "EndGameIfScoreReached", "AdvanceTurn", "BroadcastMessage", "AdvanceStage", "StopGame" };
+    private readonly string[] actionTypes;
     private readonly string[] triggerTypes = { "Manual", "Auto", "OnEvent" };
 
-    public GameStageEditorComponent(ILocalizationService localization) {
+    public GameStageEditorComponent(ILocalizationService localization, IEnumerable<IGameActionHandler> actionHandlers) {
         this.localization = localization;
+        this.actionTypes = actionHandlers
+            .Select(h => h.ActionType)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(a => a, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     public void Draw(GameDefinition game, ref bool changed) {
@@ -196,50 +204,6 @@ public class GameStageEditorComponent {
 
         if (actionToRemove != null) {
             actions.Remove(actionToRemove);
-            changed = true;
-        }
-    }
-
-    private void DrawActionsEditor(GameModuleConfig module, ref bool changed) {
-        ImGui.TextDisabled(this.localization.Translate("games_editor_actions"));
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X - 100f);
-        if (ImGui.Button(this.localization.Translate("games_editor_add_action"), new Vector2(100f, 0))) {
-            module.OnTriggerActions.Add(new GameActionConfig { ActionType = "BroadcastMessage" });
-            changed = true;
-        }
-
-        GameActionConfig? actionToRemove = null;
-
-        for (int i = 0; i < module.OnTriggerActions.Count; i++) {
-            var action = module.OnTriggerActions[i];
-            ImGui.PushID($"Action_{i}");
-
-            ImGui.SetNextItemWidth(150f);
-            if (ImGui.BeginCombo("##ActionType", action.ActionType)) {
-                foreach (var type in this.actionTypes) {
-                    if (ImGui.Selectable(type, action.ActionType == type)) {
-                        action.ActionType = type;
-                        changed = true;
-                    }
-                }
-                ImGui.EndCombo();
-            }
-
-            ImGui.SameLine();
-            this.DrawDictionaryEditor($"Params##Act_{i}", action.Parameters, ref changed, true);
-
-            ImGui.SameLine();
-            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
-            ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button(FontAwesomeIcon.Trash.ToIconString())) actionToRemove = action;
-            ImGui.PopFont();
-            ImGui.PopStyleColor();
-
-            ImGui.PopID();
-        }
-
-        if (actionToRemove != null) {
-            module.OnTriggerActions.Remove(actionToRemove);
             changed = true;
         }
     }

@@ -44,6 +44,11 @@ public class MacroEditorPanelComponent {
     private string currentCompilationError = string.Empty;
     private Guid lastValidatedMacroId = Guid.Empty;
 
+    private static readonly uint[] StandardMacroIconIds = Enumerable.Range(66001, 344).Select(i => (uint)i).ToArray();
+    private HashSet<uint> invalidIconIds = new();
+    private uint[] cachedEmoteIconIds = Array.Empty<uint>();
+    private int lastCachedEmoteCount = -1;
+
     public MacroEditorPanelComponent(
         IMacroManagementService macroService,
         IMacroExecutionService macroExecutionService,
@@ -457,13 +462,18 @@ public class MacroEditorPanelComponent {
 
             if (ImGui.BeginTabBar("IconPickerTabs")) {
                 if (ImGui.BeginTabItem(this.localization.Translate("config_macro_icon_tab_macros"))) {
-                    this.DrawIconGrid("MacroIconsGrid", 66001, 66344, null, macro, ref changed);
+                    this.DrawIconGrid("MacroIconsGrid", StandardMacroIconIds, macro, ref changed);
                     ImGui.EndTabItem();
                 }
 
                 if (ImGui.BeginTabItem(this.localization.Translate("config_macro_icon_tab_emotes"))) {
-                    var emoteIcons = this.emoteCache.GetCachedEmotes().Select(e => e.IconId).Distinct().ToList();
-                    this.DrawIconGrid("EmoteIconsGrid", 0, 0, emoteIcons, macro, ref changed);
+                    var emotes = this.emoteCache.GetCachedEmotes();
+                    if (emotes.Count != this.lastCachedEmoteCount) {
+                        this.cachedEmoteIconIds = emotes.Select(e => e.IconId).Where(id => id != 0).Distinct().ToArray();
+                        this.lastCachedEmoteCount = emotes.Count;
+                    }
+
+                    this.DrawIconGrid("EmoteIconsGrid", this.cachedEmoteIconIds, macro, ref changed);
                     ImGui.EndTabItem();
                 }
 
@@ -473,15 +483,17 @@ public class MacroEditorPanelComponent {
         }
     }
 
-    private void DrawIconGrid(string id, uint startId, uint endId, List<uint>? specificIcons, RoleplayMacro macro, ref bool changed) {
+    private void DrawIconGrid(string id, IReadOnlyList<uint> iconsToRender, RoleplayMacro macro, ref bool changed) {
         if (ImGui.BeginChild(id, new Vector2(0, 300), false, ImGuiWindowFlags.AlwaysVerticalScrollbar)) {
             int columns = Math.Max(1, (int)(ImGui.GetContentRegionAvail().X / 48f));
 
             if (ImGui.BeginTable($"{id}Table", columns, ImGuiTableFlags.SizingFixedFit)) {
-                var iconsToRender = specificIcons ?? Enumerable.Range((int)startId, (int)(endId - startId + 1)).Select(i => (uint)i).ToList();
                 int drawnIconsCount = 0;
 
-                foreach (uint iconId in iconsToRender) {
+                for (int idx = 0; idx < iconsToRender.Count; idx++) {
+                    uint iconId = iconsToRender[idx];
+                    if (this.invalidIconIds.Contains(iconId)) continue;
+
                     try {
                         var lookup = new GameIconLookup { IconId = iconId, HiRes = false };
                         var iconWrap = this.textureProvider.GetFromGameIcon(lookup).GetWrapOrDefault();
@@ -491,7 +503,7 @@ public class MacroEditorPanelComponent {
 
                             ImGui.TableNextColumn();
 
-                            ImGui.PushID($"icon_{iconId}");
+                            ImGui.PushID((int)iconId);
                             if (ImGui.ImageButton(iconWrap.Handle, new Vector2(38, 38))) {
                                 macro.IconId = iconId;
                                 changed = true;
@@ -502,7 +514,9 @@ public class MacroEditorPanelComponent {
                             drawnIconsCount++;
                         }
                     }
-                    catch (IconNotFoundException) { }
+                    catch (IconNotFoundException) {
+                        this.invalidIconIds.Add(iconId);
+                    }
                 }
                 ImGui.EndTable();
             }

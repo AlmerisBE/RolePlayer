@@ -23,6 +23,11 @@ public class HotkeyService : IHotkeyService, IDisposable {
     private IMacroManagementService macroManagement;
 
     private HashSet<VirtualKey> pressedKeys = new();
+    private Dictionary<uint, KeyCombination> emoteKeyLookup = new();
+    private Dictionary<Guid, KeyCombination> macroKeyLookup = new();
+    private CharacterProfile? indexedProfile;
+    private int indexedBindingCount = -1;
+
     private bool mainUiKeyPressed = false;
     private bool isSuspended = false;
 
@@ -43,6 +48,7 @@ public class HotkeyService : IHotkeyService, IDisposable {
         this.macroExecution = macroExecution;
         this.macroManagement = macroManagement;
 
+        this.configService.ProfileLoaded += this.InvalidateLookupCache;
         this.pluginInterface.UiBuilder.Draw += this.OnDraw;
     }
 
@@ -54,11 +60,8 @@ public class HotkeyService : IHotkeyService, IDisposable {
         this.isSuspended = false;
         this.pressedKeys.Clear();
 
-        foreach (var key in this.keyState.GetValidVirtualKeys()) {
-            if (this.keyState[key]) {
-                this.pressedKeys.Add(key);
-            }
-        }
+        foreach (var key in this.keyState.GetValidVirtualKeys())
+            if (this.keyState[key]) this.pressedKeys.Add(key);
 
         var config = this.configService.GetConfig();
         this.mainUiKeyPressed = config.Hotkey != 0 && this.keyState[config.Hotkey];
@@ -66,30 +69,42 @@ public class HotkeyService : IHotkeyService, IDisposable {
 
     public void RegisterHotkey(KeyCombination key, ActionReference action) {
         var profile = this.configService.GetCurrentProfile();
+        profile.Hotkeys.RemoveAll(h => h.Action.Equals(action));
+
         var existing = profile.Hotkeys.FirstOrDefault(h => h.Key.Equals(key));
 
-        if (existing != null) {
-            existing.Action = action;
-        }
-        else {
-            profile.Hotkeys.Add(new HotkeyBinding { Key = key, Action = action });
-        }
+        if (existing != null) existing.Action = action;
+        else profile.Hotkeys.Add(new HotkeyBinding { Key = key, Action = action });
 
+        this.RebuildLookupCache(profile);
         this.configService.Save();
 
-        if (this.keyState[key.Key]) {
-            this.pressedKeys.Add(key.Key);
-        }
+        if (this.keyState[key.Key]) this.pressedKeys.Add(key.Key);
     }
 
     public void UnregisterHotkey(KeyCombination key) {
         var profile = this.configService.GetCurrentProfile();
-        if (profile.Hotkeys.RemoveAll(h => h.Key.Equals(key)) > 0) this.configService.Save();
+        if (profile.Hotkeys.RemoveAll(h => h.Key.Equals(key)) > 0) {
+            this.RebuildLookupCache(profile);
+            this.configService.Save();
+        }
     }
 
     public KeyCombination? GetAssignedKey(ActionReference action) {
-        var profile = this.configService.GetCurrentProfile();
-        return profile.Hotkeys.FirstOrDefault(h => h.Action.Equals(action))?.Key;
+        if (action == null) return null;
+        return action.Type == ActionType.Emote
+            ? this.GetAssignedKeyForEmote(action.EmoteId)
+            : this.GetAssignedKeyForMacro(action.MacroId);
+    }
+
+    public KeyCombination? GetAssignedKeyForEmote(uint emoteId) {
+        this.EnsureLookupCacheCurrent();
+        return this.emoteKeyLookup.TryGetValue(emoteId, out var key) ? key : null;
+    }
+
+    public KeyCombination? GetAssignedKeyForMacro(Guid macroId) {
+        this.EnsureLookupCacheCurrent();
+        return this.macroKeyLookup.TryGetValue(macroId, out var key) ? key : null;
     }
 
     public ActionReference? GetAssignedAction(KeyCombination key) {
@@ -97,9 +112,36 @@ public class HotkeyService : IHotkeyService, IDisposable {
         return profile.Hotkeys.FirstOrDefault(h => h.Key.Equals(key))?.Action;
     }
 
+    private void InvalidateLookupCache() {
+        this.indexedProfile = null;
+        this.indexedBindingCount = -1;
+    }
+
+    private void EnsureLookupCacheCurrent() {
+        var profile = this.configService.GetCurrentProfile();
+        if (ReferenceEquals(profile, this.indexedProfile) && profile.Hotkeys.Count == this.indexedBindingCount)
+            return;
+
+        this.RebuildLookupCache(profile);
+    }
+
+    private void RebuildLookupCache(CharacterProfile profile) {
+        this.emoteKeyLookup.Clear();
+        this.macroKeyLookup.Clear();
+
+        foreach (var binding in profile.Hotkeys) {
+            if (binding.Action.Type == ActionType.Emote && binding.Action.EmoteId != 0)
+                this.emoteKeyLookup[binding.Action.EmoteId] = binding.Key;
+            else if (binding.Action.Type == ActionType.Macro && binding.Action.MacroId != Guid.Empty)
+                this.macroKeyLookup[binding.Action.MacroId] = binding.Key;
+        }
+
+        this.indexedProfile = profile;
+        this.indexedBindingCount = profile.Hotkeys.Count;
+    }
+
     private unsafe bool IsInputFocused() {
         try {
-            // Remplacement critique : on ne bloque plus sur le focus de fenêtre, mais uniquement sur l'édition de texte ImGui
             if (ImGui.GetIO().WantTextInput) return true;
 
             var uiModule = UIModule.Instance();
@@ -139,17 +181,14 @@ public class HotkeyService : IHotkeyService, IDisposable {
                 this.OnHotkeyPressed?.Invoke();
                 this.mainUiKeyPressed = true;
             }
-            else if (!isKeyDown) {
-                this.mainUiKeyPressed = false;
-            }
+            else if (!isKeyDown) this.mainUiKeyPressed = false;
         }
-        else {
-            this.mainUiKeyPressed = false;
-        }
+        else this.mainUiKeyPressed = false;
     }
 
     private void CheckActionHotkeys() {
         var profile = this.configService.GetCurrentProfile();
+        if (profile.Hotkeys.Count == 0) return;
 
         bool isCtrl = this.keyState[VirtualKey.CONTROL];
         bool isShift = this.keyState[VirtualKey.SHIFT];
@@ -159,19 +198,14 @@ public class HotkeyService : IHotkeyService, IDisposable {
             if (binding.Key.Ctrl != isCtrl || binding.Key.Shift != isShift || binding.Key.Alt != isAlt) continue;
 
             bool isKeyDown = this.keyState[binding.Key.Key];
-            bool wasKeyDown = this.pressedKeys.Contains(binding.Key.Key);
-
-            if (isKeyDown && !wasKeyDown) {
+            if (isKeyDown && this.pressedKeys.Add(binding.Key.Key))
                 this.ExecuteAction(binding.Action);
-                this.pressedKeys.Add(binding.Key.Key);
-            }
         }
     }
 
     private void ExecuteAction(ActionReference action) {
-        if (action.Type == ActionType.Emote) {
+        if (action.Type == ActionType.Emote)
             this.emoteExecution.ExecuteEmote(action.EmoteId);
-        }
         else if (action.Type == ActionType.Macro) {
             var macro = this.macroManagement.GetMacros().FirstOrDefault(m => m.Id == action.MacroId);
             if (macro != null) this.macroExecution.Execute(macro);
@@ -179,12 +213,12 @@ public class HotkeyService : IHotkeyService, IDisposable {
     }
 
     private void CleanupPressedKeys() {
-        foreach (var key in this.pressedKeys.ToList()) {
-            if (!this.keyState[key]) this.pressedKeys.Remove(key);
-        }
+        if (this.pressedKeys.Count == 0) return;
+        this.pressedKeys.RemoveWhere(key => !this.keyState[key]);
     }
 
     public void Dispose() {
+        this.configService.ProfileLoaded -= this.InvalidateLookupCache;
         this.pluginInterface.UiBuilder.Draw -= this.OnDraw;
     }
 }

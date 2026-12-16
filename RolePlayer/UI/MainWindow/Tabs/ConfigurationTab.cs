@@ -11,7 +11,6 @@ public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
 
     public string TabName => this.localization.Translate("config_tab_config");
     public int SortOrder => 99;
-
     public bool IsSidePanelOpen => this.isHotbarTabActive && this.hotbarConfigSubTab.IsSidePanelOpen;
 
     private GeneralConfigSubTab generalConfigSubTab;
@@ -21,7 +20,7 @@ public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
     private ContextsConfigSubTab contextsConfigSubTab;
     private HotkeysConfigSubTab hotkeysSubTab;
 
-    private bool isHotbarTabActive = true;
+    private bool isHotbarTabActive = false;
 
     public ConfigurationTab(
         GeneralConfigSubTab generalConfigSubTab,
@@ -67,6 +66,7 @@ public class ConfigurationTab : IEmoteBrowserTab, IDisposable {
             }
 
             if (ImGui.BeginTabItem(this.hotkeysSubTab.Name)) {
+                this.ResetTabStates();
                 this.hotkeysSubTab.Draw();
                 ImGui.EndTabItem();
             }

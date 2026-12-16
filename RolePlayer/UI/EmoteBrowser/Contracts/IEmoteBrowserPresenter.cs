@@ -9,6 +9,7 @@ public interface IEmoteBrowserPresenter : IDisposable {
     string SearchQuery { get; set; }
     IReadOnlyList<string> AvailableCategories { get; }
     IReadOnlyDictionary<string, IReadOnlyList<EnrichedEmote>> GroupedEmotes { get; }
+    IReadOnlyList<KeyValuePair<string, IReadOnlyList<EnrichedEmote>>> OrderedGroups { get; }
 
     void Initialize();
     void Refresh();

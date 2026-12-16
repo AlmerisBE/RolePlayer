@@ -3,6 +3,7 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
+using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Configuration.Models;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.UI.Hotbar.Contracts;
@@ -10,7 +11,6 @@ using RolePlayer.UI.Hotbar.Models;
 using RolePlayer.UI.Localization.Contracts;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 
 public class HotbarWindow : Window, IDisposable {
@@ -21,10 +21,12 @@ public class HotbarWindow : Window, IDisposable {
     private IHotbarVisibilityService visibilityService;
     private IHotbarLayoutService layoutService;
     private IHotbarButtonRenderer buttonRenderer;
+    private IConfigurationService configService;
 
     private List<ResolvedHotbarItem> cachedItems = new();
     private int currentPage = 0;
     private bool wasOpen = false;
+    private bool hasUnsavedPosition = false;
 
     public HotbarWindow(
         HotbarConfig config,
@@ -33,7 +35,8 @@ public class HotbarWindow : Window, IDisposable {
         ILocalizationService localization,
         IHotbarVisibilityService visibilityService,
         IHotbarLayoutService layoutService,
-        IHotbarButtonRenderer buttonRenderer)
+        IHotbarButtonRenderer buttonRenderer,
+        IConfigurationService configService)
         : base($"RolePlayer_Hotbar_{config.Id}", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.AlwaysAutoResize) {
 
         this.config = config;
@@ -43,6 +46,7 @@ public class HotbarWindow : Window, IDisposable {
         this.visibilityService = visibilityService;
         this.layoutService = layoutService;
         this.buttonRenderer = buttonRenderer;
+        this.configService = configService;
 
         this.UpdateSizeConstraints();
         this.SizeCondition = ImGuiCond.Always;
@@ -54,6 +58,10 @@ public class HotbarWindow : Window, IDisposable {
 
     public void Dispose() {
         this.emoteCache.CacheUpdated -= this.RefreshContent;
+        if (this.hasUnsavedPosition) {
+            this.hasUnsavedPosition = false;
+            this.configService.Save();
+        }
         GC.SuppressFinalize(this);
     }
 
@@ -76,7 +84,7 @@ public class HotbarWindow : Window, IDisposable {
 
     public void RefreshContent() {
         var allEmotes = this.emoteCache.GetCachedEmotes();
-        this.cachedItems = this.resolverService.ResolveItemsForHotbar(this.config, allEmotes).ToList();
+        this.cachedItems = this.resolverService.ResolveItemsForHotbar(this.config, allEmotes);
 
         int maxItemsPerPage = this.config.ButtonCount;
         int totalPages = (int)Math.Ceiling(this.cachedItems.Count / (double)maxItemsPerPage);
@@ -106,9 +114,8 @@ public class HotbarWindow : Window, IDisposable {
             this.Flags |= ImGuiWindowFlags.NoMove;
             if (this.config.PositionInitialized) {
                 if (float.IsNaN(this.config.AnchorPosition.X) || float.IsNaN(this.config.AnchorPosition.Y) ||
-                    float.IsInfinity(this.config.AnchorPosition.X) || float.IsInfinity(this.config.AnchorPosition.Y)) {
+                    float.IsInfinity(this.config.AnchorPosition.X) || float.IsInfinity(this.config.AnchorPosition.Y))
                     this.config.PositionInitialized = false;
-                }
                 else {
                     var gridSize = this.layoutService.GetGridSize(this.config, this.cachedItems.Count);
                     var pivot = this.layoutService.GetPivot(this.config.Anchor);
@@ -118,9 +125,7 @@ public class HotbarWindow : Window, IDisposable {
                 }
             }
         }
-        else {
-            this.Flags &= ~ImGuiWindowFlags.NoMove;
-        }
+        else this.Flags &= ~ImGuiWindowFlags.NoMove;
 
         float paddingX = this.layoutService.GetCurrentPaddingX(this.config.Scale);
         float paddingY = this.layoutService.GetCurrentPaddingY(this.config.Scale);
@@ -138,7 +143,8 @@ public class HotbarWindow : Window, IDisposable {
         float iconSize = this.layoutService.GetCurrentIconSize(this.config.Scale);
 
         if (this.cachedItems.Count > 0) {
-            var displayedItems = this.cachedItems.Skip(this.currentPage * maxItemsPerPage).Take(maxItemsPerPage).ToList();
+            int pageStartIndex = this.currentPage * maxItemsPerPage;
+            int displayedCount = Math.Max(0, Math.Min(maxItemsPerPage, this.cachedItems.Count - pageStartIndex));
 
             int maxColumns = this.layoutService.GetColumnsForLayout(this.config.Layout);
             int maxRows = (int)Math.Ceiling(this.config.ButtonCount / (double)maxColumns);
@@ -149,7 +155,8 @@ public class HotbarWindow : Window, IDisposable {
             ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
 
             if (ImGui.BeginTable($"HotbarGrid_{this.config.Id}", maxColumns, ImGuiTableFlags.SizingFixedFit)) {
-                for (int col = 0; col < maxColumns; col++) ImGui.TableSetupColumn($"col_{col}", ImGuiTableColumnFlags.WidthFixed, iconSize);
+                for (int col = 0; col < maxColumns; col++)
+                    ImGui.TableSetupColumn($"col_{col}", ImGuiTableColumnFlags.WidthFixed, iconSize);
 
                 for (int row = 0; row < maxRows; row++) {
                     ImGui.TableNextRow();
@@ -158,7 +165,8 @@ public class HotbarWindow : Window, IDisposable {
 
                         int logicalIndex = this.layoutService.GetLogicalIndex(row, col, maxRows, maxColumns, this.config.FillDirection);
 
-                        if (logicalIndex < displayedItems.Count) this.buttonRenderer.Draw(displayedItems[logicalIndex], iconSize);
+                        if (logicalIndex < displayedCount)
+                            this.buttonRenderer.Draw(this.cachedItems[pageStartIndex + logicalIndex], iconSize);
                         else ImGui.Dummy(new Vector2(iconSize, iconSize));
                     }
                 }
@@ -181,8 +189,18 @@ public class HotbarWindow : Window, IDisposable {
         if (!this.config.IsLocked || !this.config.PositionInitialized) {
             var pos = ImGui.GetWindowPos();
             var gridSize = this.layoutService.GetGridSize(this.config, this.cachedItems.Count);
-            this.config.AnchorPosition = this.layoutService.CalculateAnchorPosition(pos, gridSize, this.config.Anchor);
-            this.config.PositionInitialized = true;
+            var newAnchorPos = this.layoutService.CalculateAnchorPosition(pos, gridSize, this.config.Anchor);
+
+            if (!this.config.PositionInitialized || Vector2.DistanceSquared(this.config.AnchorPosition, newAnchorPos) > 0.01f) {
+                this.config.AnchorPosition = newAnchorPos;
+                this.config.PositionInitialized = true;
+                this.hasUnsavedPosition = true;
+            }
+        }
+
+        if (this.hasUnsavedPosition && !ImGui.IsMouseDown(ImGuiMouseButton.Left)) {
+            this.hasUnsavedPosition = false;
+            this.configService.Save();
         }
 
         ImGui.SetWindowFontScale(1.0f);

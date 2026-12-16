@@ -165,7 +165,9 @@ public class EmoteFilterComponent {
     }
 
     private void DrawMultiSelectCombo(string id, IReadOnlyList<string> items, HashSet<string> selectedItems, ref bool changed) {
-        var preview = selectedItems.Count == 0 ? this.localization.Translate("browser_all") : $"{selectedItems.Count} selected";
+        var preview = selectedItems.Count == 0
+            ? this.localization.Translate("browser_all")
+            : this.localization.Translate("browser_selected_count", selectedItems.Count);
         ImGui.SetNextItemWidth(-1f);
 
         if (ImGui.BeginCombo(id, preview)) {

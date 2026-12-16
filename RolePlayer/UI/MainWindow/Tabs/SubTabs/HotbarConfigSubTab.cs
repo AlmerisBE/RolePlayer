@@ -7,6 +7,7 @@ using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Configuration.Models;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.UI.Hotbar.Contracts;
+using RolePlayer.UI.Hotbar.Models;
 using RolePlayer.UI.Localization.Contracts;
 using RolePlayer.UI.MainWindow.Components;
 using System;
@@ -14,7 +15,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
-public class HotbarConfigSubTab {
+public class HotbarConfigSubTab : IDisposable {
     private IConfigurationService configService;
     private IContextManagementService contextService;
     private IEmoteCache emoteCache;
@@ -26,6 +27,10 @@ public class HotbarConfigSubTab {
     private HotbarConfig? selectedHotbar;
     private HotbarConfig? hotbarToDelete;
     private bool isDeleteDialogOpen = false;
+
+    private Dictionary<Guid, List<ResolvedHotbarItem>> resolvedCache = new();
+    private List<string> cachedCategories = new();
+    private bool categoriesDirty = true;
 
     public bool IsSidePanelOpen => this.selectedHotbar != null;
 
@@ -45,6 +50,45 @@ public class HotbarConfigSubTab {
         this.textureProvider = textureProvider;
         this.localization = localization;
         this.previewComponent = previewComponent;
+
+        this.emoteCache.CacheUpdated += this.OnCacheOrContextInvalidated;
+        this.contextService.ContextChanged += this.OnContextSwitched;
+        this.contextService.HotbarsChanged += this.InvalidateResolvedHotbars;
+    }
+
+    private void OnCacheOrContextInvalidated() {
+        this.categoriesDirty = true;
+        this.resolvedCache.Clear();
+    }
+
+    private void OnContextSwitched() {
+        this.selectedHotbar = null;
+        this.resolvedCache.Clear();
+    }
+
+    private void InvalidateResolvedHotbars() {
+        this.resolvedCache.Clear();
+    }
+
+    private IReadOnlyList<ResolvedHotbarItem> GetResolvedItems(HotbarConfig hotbar) {
+        if (this.resolvedCache.TryGetValue(hotbar.Id, out var items)) return items;
+
+        var resolved = this.hotbarResolver.ResolveItemsForHotbar(hotbar, this.emoteCache.GetCachedEmotes());
+        this.resolvedCache[hotbar.Id] = resolved;
+        return resolved;
+    }
+
+    private List<string> GetCachedCategories() {
+        if (!this.categoriesDirty) return this.cachedCategories;
+
+        this.cachedCategories = this.emoteCache.GetCachedEmotes()
+            .Select(e => e.Category)
+            .Where(c => !string.IsNullOrEmpty(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        this.categoriesDirty = false;
+        return this.cachedCategories;
     }
 
     public void Draw() {
@@ -93,18 +137,19 @@ public class HotbarConfigSubTab {
 
                 float selectableHeight = 28f - (ImGui.GetStyle().CellPadding.Y * 2);
 
-                if (ImGui.Selectable($"{hotbar.Name}##sel_{hotbar.Id}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, selectableHeight))) this.selectedHotbar = isSelected ? null : hotbar;
+                if (ImGui.Selectable($"{hotbar.Name}##sel_{hotbar.Id}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, selectableHeight)))
+                    this.selectedHotbar = isSelected ? null : hotbar;
 
                 ImGui.PopStyleVar();
 
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
                 string popModeStr = hotbar.PopulationMode == HotbarPopulationMode.Manual ? this.localization.Translate("config_hb_pop_manual") : this.localization.Translate("config_hb_pop_dynamic");
-                ImGui.Text(popModeStr);
+                ImGui.TextUnformatted(popModeStr);
 
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
-                int count = this.hotbarResolver.ResolveItemsForHotbar(hotbar, this.emoteCache.GetCachedEmotes()).Count;
+                int count = this.GetResolvedItems(hotbar).Count;
                 ImGui.Text(count.ToString());
             }
             ImGui.EndTable();
@@ -330,8 +375,7 @@ public class HotbarConfigSubTab {
 
                 ImGui.Spacing();
 
-                var categories = this.emoteCache.GetCachedEmotes().Select(e => e.Category).Where(c => !string.IsNullOrEmpty(c)).Distinct().ToList();
-                this.DrawMultiSelectCombo(this.localization.Translate("config_common_categories"), categories, this.selectedHotbar.SelectedCategories, ref configChanged);
+                this.DrawMultiSelectCombo(this.localization.Translate("config_common_categories"), this.GetCachedCategories(), this.selectedHotbar.SelectedCategories, ref configChanged);
 
                 var groups = context.EmoteGroups.Select(g => g.Name).ToList();
                 this.DrawMultiSelectCombo(this.localization.Translate("config_common_groups"), groups, this.selectedHotbar.SelectedGroups, ref configChanged);
@@ -348,7 +392,8 @@ public class HotbarConfigSubTab {
             ImGui.Separator();
             ImGui.Spacing();
 
-            var resolvedItems = this.hotbarResolver.ResolveItemsForHotbar(this.selectedHotbar, this.emoteCache.GetCachedEmotes());
+            if (configChanged) this.resolvedCache.Remove(this.selectedHotbar.Id);
+            var resolvedItems = this.GetResolvedItems(this.selectedHotbar);
 
             ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1.0f), this.localization.Translate("config_hb_preview", resolvedItems.Count));
 
@@ -365,7 +410,6 @@ public class HotbarConfigSubTab {
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("config_hb_reset_order"));
             }
 
-            // Apply disabled text color and force text wrapping based on available panel width
             ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
             ImGui.TextWrapped(this.localization.Translate("config_hb_drag_drop_hint"));
             ImGui.PopStyleColor();
@@ -385,15 +429,12 @@ public class HotbarConfigSubTab {
     }
 
     private bool IsLayoutValidForCount(HotbarLayout layout, int count) {
-        if (count == 12) {
+        if (count == 12)
             return layout == HotbarLayout.Grid12x1 || layout == HotbarLayout.Grid6x2 || layout == HotbarLayout.Grid4x3 || layout == HotbarLayout.Grid3x4 || layout == HotbarLayout.Grid2x6 || layout == HotbarLayout.Grid1x12;
-        }
-        else if (count == 16) {
+        if (count == 16)
             return layout == HotbarLayout.Grid16x1 || layout == HotbarLayout.Grid8x2 || layout == HotbarLayout.Grid4x4 || layout == HotbarLayout.Grid2x8 || layout == HotbarLayout.Grid1x16;
-        }
-        else if (count == 36) {
+        if (count == 36)
             return layout == HotbarLayout.Grid18x2 || layout == HotbarLayout.Grid12x3 || layout == HotbarLayout.Grid9x4 || layout == HotbarLayout.Grid6x6 || layout == HotbarLayout.Grid4x9 || layout == HotbarLayout.Grid3x12 || layout == HotbarLayout.Grid2x18;
-        }
         return false;
     }
 
@@ -414,6 +455,7 @@ public class HotbarConfigSubTab {
                 if (this.hotbarToDelete != null) {
                     var context = this.contextService.GetCurrentContext();
                     context.Hotbars.Remove(this.hotbarToDelete);
+                    this.resolvedCache.Remove(this.hotbarToDelete.Id);
                     if (this.selectedHotbar == this.hotbarToDelete) this.selectedHotbar = null;
 
                     this.configService.Save();
@@ -429,7 +471,9 @@ public class HotbarConfigSubTab {
     }
 
     private void DrawMultiSelectCombo(string label, List<string> items, HashSet<string> selectedItems, ref bool changed) {
-        var preview = selectedItems.Count == 0 ? this.localization.Translate("config_common_all") : $"{selectedItems.Count} {this.localization.Translate("config_common_selected")}";
+        var preview = selectedItems.Count == 0
+            ? this.localization.Translate("config_common_all")
+            : $"{selectedItems.Count} {this.localization.Translate("config_common_selected")}";
 
         if (ImGui.BeginCombo(label, preview)) {
             bool allSelected = selectedItems.Count == 0;
@@ -451,5 +495,11 @@ public class HotbarConfigSubTab {
             }
             ImGui.EndCombo();
         }
+    }
+
+    public void Dispose() {
+        this.emoteCache.CacheUpdated -= this.OnCacheOrContextInvalidated;
+        this.contextService.ContextChanged -= this.OnContextSwitched;
+        this.contextService.HotbarsChanged -= this.InvalidateResolvedHotbars;
     }
 }

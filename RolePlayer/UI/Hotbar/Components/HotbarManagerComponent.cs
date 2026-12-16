@@ -6,30 +6,34 @@ using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.UI.Hotbar.Contracts;
 using RolePlayer.UI.Hotbar.Windows;
+using RolePlayer.UI.Themes.Contracts;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 public class HotbarManagerComponent : IDisposable {
     private IDalamudPluginInterface pluginInterface;
     private IContextManagementService contextService;
     private IEmoteCache emoteCache;
     private IHotbarWindowFactory windowFactory;
+    private IThemeManagementService themeService;
 
     private WindowSystem windowSystem;
     private Dictionary<Guid, HotbarWindow> activeWindows = new();
+    private List<Guid> staleWindowIdsBuffer = new();
     private bool needsRefresh = false;
 
     public HotbarManagerComponent(
         IDalamudPluginInterface pluginInterface,
         IContextManagementService contextService,
         IEmoteCache emoteCache,
-        IHotbarWindowFactory windowFactory) {
+        IHotbarWindowFactory windowFactory,
+        IThemeManagementService themeService) {
 
         this.pluginInterface = pluginInterface;
         this.contextService = contextService;
         this.emoteCache = emoteCache;
         this.windowFactory = windowFactory;
+        this.themeService = themeService;
 
         this.windowSystem = new WindowSystem("RolePlayer_Hotbars");
 
@@ -52,12 +56,15 @@ public class HotbarManagerComponent : IDisposable {
             this.needsRefresh = false;
         }
 
-        // Force l'évaluation de l'état pour contourner l'optimisation de Dalamud qui ignore les fenêtres cachées
-        foreach (var window in this.activeWindows.Values) {
-            window.Update();
-        }
+        foreach (var window in this.activeWindows.Values) window.Update();
 
-        this.windowSystem.Draw();
+        this.themeService.PushTheme();
+        try {
+            this.windowSystem.Draw();
+        }
+        finally {
+            this.themeService.PopTheme();
+        }
     }
 
     private void PerformRefreshWindows() {
@@ -67,9 +74,8 @@ public class HotbarManagerComponent : IDisposable {
         foreach (var hotbarConfig in context.Hotbars) {
             validIds.Add(hotbarConfig.Id);
 
-            if (this.activeWindows.TryGetValue(hotbarConfig.Id, out var existingWindow)) {
+            if (this.activeWindows.TryGetValue(hotbarConfig.Id, out var existingWindow))
                 existingWindow.UpdateConfig(hotbarConfig);
-            }
             else {
                 var window = this.windowFactory.Create(hotbarConfig);
                 this.windowSystem.AddWindow(window);
@@ -77,12 +83,18 @@ public class HotbarManagerComponent : IDisposable {
             }
         }
 
-        var toRemove = this.activeWindows.Keys.Except(validIds).ToList();
-        foreach (var id in toRemove) {
+        this.staleWindowIdsBuffer.Clear();
+        foreach (var id in this.activeWindows.Keys)
+            if (!validIds.Contains(id)) this.staleWindowIdsBuffer.Add(id);
+
+        foreach (var id in this.staleWindowIdsBuffer) {
             var windowToRemove = this.activeWindows[id];
             this.windowSystem.RemoveWindow(windowToRemove);
+            windowToRemove.Dispose();
             this.activeWindows.Remove(id);
         }
+
+        this.staleWindowIdsBuffer.Clear();
     }
 
     public void Dispose() {
@@ -93,6 +105,7 @@ public class HotbarManagerComponent : IDisposable {
 
         foreach (var window in this.activeWindows.Values) {
             this.windowSystem.RemoveWindow(window);
+            window.Dispose();
         }
 
         this.activeWindows.Clear();

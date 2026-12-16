@@ -54,5 +54,8 @@
   "src_item": "Gegenstand: {0}",
   "src_default": "Standard-Emote",
   "src_unknown": "Unbekannte Quelle",
-  "browser_filter_hide_no_command": "Emotes ohne Befehl ausblenden"
+  "browser_filter_hide_no_command": "Emotes ohne Befehl ausblenden",
+  "browser_unknown": "Unbekannt",
+  "browser_details_no_command": "Kein Befehl verfügbar",
+  "browser_selected_count": "{0} ausgewählt"
 }
