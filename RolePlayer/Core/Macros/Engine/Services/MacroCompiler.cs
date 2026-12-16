@@ -63,7 +63,9 @@ public partial class MacroCompiler : IMacroCompiler {
                     if (!string.IsNullOrWhiteSpace(cleanLine)) instructions.Add(new NativeCommandInstruction(cleanLine, this.nativeExecution));
                     if (float.TryParse(waitMatch.Groups[1].ValueSpan, NumberStyles.Any, CultureInfo.InvariantCulture, out float delay)) instructions.Add(new WaitInstruction(delay));
                 }
-                else instructions.Add(new NativeCommandInstruction(line, this.nativeExecution));
+                else {
+                    instructions.Add(new NativeCommandInstruction(line, this.nativeExecution));
+                }
             }
             else if (instruction != null) {
                 if (instruction is LabelInstruction labelInst) {

@@ -13,6 +13,8 @@ using System.Collections.Generic;
 using System.IO;
 
 public class PenumbraIpcProvider : IEmoteModState, IDisposable {
+    private const int PollIntervalFrames = 30;
+
     private IDalamudPluginInterface pluginInterface;
     private IEmotePathProvider emotePathProvider;
     private ILoggerService logger;
@@ -24,7 +26,8 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
     private GetModList getModListSubscriber;
     private GetModDirectory getModDirectorySubscriber;
 
-    private Action onPenumbraLifecycleChanged;
+    private Action onPenumbraInitialized;
+    private Action onPenumbraDisposed;
     private Action<ModSettingChange, Guid, string, bool> onModSettingChanged;
 
     private IDisposable? initializedSubscriber;
@@ -33,6 +36,7 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
 
     private IReadOnlyDictionary<string, string> modNamesCache = new Dictionary<string, string>();
     private string penumbraRootPath = string.Empty;
+    private volatile bool isPenumbraAvailable = false;
 
     private readonly object stateLock = new();
     private List<uint> trackedEmotes = new();
@@ -60,9 +64,17 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
         this.getModListSubscriber = new GetModList(pluginInterface);
         this.getModDirectorySubscriber = new GetModDirectory(pluginInterface);
 
-        this.onPenumbraLifecycleChanged = () => {
-            this.logger.Debug("[PenumbraIpcProvider] Penumbra lifecycle event detected. Updating cache and triggering UI refresh.");
+        this.onPenumbraInitialized = () => {
+            this.logger.Debug("[PenumbraIpcProvider] Penumbra initialized. Updating cache and triggering UI refresh.");
             this.UpdateModCache();
+            this.TriggerRefresh();
+        };
+
+        this.onPenumbraDisposed = () => {
+            this.logger.Debug("[PenumbraIpcProvider] Penumbra disposed. Clearing cache and disabling IPC polling.");
+            this.isPenumbraAvailable = false;
+            this.modNamesCache = new Dictionary<string, string>();
+            this.penumbraRootPath = string.Empty;
             this.TriggerRefresh();
         };
 
@@ -73,8 +85,8 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
         };
 
         try {
-            this.initializedSubscriber = Initialized.Subscriber(this.pluginInterface, this.onPenumbraLifecycleChanged);
-            this.disposedSubscriber = Disposed.Subscriber(this.pluginInterface, this.onPenumbraLifecycleChanged);
+            this.initializedSubscriber = Initialized.Subscriber(this.pluginInterface, this.onPenumbraInitialized);
+            this.disposedSubscriber = Disposed.Subscriber(this.pluginInterface, this.onPenumbraDisposed);
             this.modSettingChangedSubscriber = ModSettingChanged.Subscriber(this.pluginInterface, this.onModSettingChanged);
         }
         catch (Exception ex) {
@@ -96,10 +108,10 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
-        if (this.objectTable.LocalPlayer == null) return;
+        if (!this.isPenumbraAvailable || this.objectTable.LocalPlayer == null) return;
 
         this.frameCounter++;
-        if (this.frameCounter < 30) return;
+        if (this.frameCounter < PollIntervalFrames) return;
         this.frameCounter = 0;
 
         uint emoteId;
@@ -118,25 +130,26 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
         string currentModName = this.ResolveEffectiveModName(emoteId);
 
         if (!string.Equals(cachedModName, currentModName, StringComparison.OrdinalIgnoreCase)) {
-            this.logger.Debug($"[PenumbraIpcProvider] Smart polling detected effective mod change for emote {emoteId} (e.g. Hierarchy/Inheritance). Triggering refresh.");
+            this.logger.Debug($"[PenumbraIpcProvider] Smart polling detected effective mod change for emote {emoteId}. Triggering refresh.");
             this.TriggerRefresh();
         }
     }
 
     private void UpdateModCache() {
-        try {
-            if (!this.IsEnabled()) {
-                this.modNamesCache = new Dictionary<string, string>();
-                this.penumbraRootPath = string.Empty;
-                return;
-            }
+        this.isPenumbraAvailable = this.ProbeApiAvailable();
+        if (!this.isPenumbraAvailable) {
+            this.modNamesCache = new Dictionary<string, string>();
+            this.penumbraRootPath = string.Empty;
+            return;
+        }
 
-            this.penumbraRootPath = this.getModDirectorySubscriber.Invoke();
+        try {
+            this.penumbraRootPath = this.getModDirectorySubscriber.Invoke() ?? string.Empty;
             var mods = this.getModListSubscriber.Invoke();
 
             var newCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var kvp in mods) newCache[kvp.Key] = kvp.Value;
+            if (mods != null)
+                foreach (var kvp in mods) newCache[kvp.Key] = kvp.Value;
 
             this.modNamesCache = newCache;
         }
@@ -146,7 +159,7 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
         }
     }
 
-    private bool IsEnabled() {
+    private bool ProbeApiAvailable() {
         try {
             this.apiVersionSubscriber.Invoke();
             return true;
@@ -168,7 +181,7 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
     }
 
     private string ResolveEffectiveModName(uint emoteId) {
-        if (!this.IsEnabled()) return string.Empty;
+        if (!this.isPenumbraAvailable) return string.Empty;
 
         var gamePaths = this.emotePathProvider.GetEmoteGamePaths(emoteId);
         if (gamePaths == null) return string.Empty;
@@ -179,12 +192,12 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
             try {
                 var resolvedPath = this.resolvePlayerPathSubscriber.InvokeFunc(gamePath);
 
-                if (resolvedPath != null && !resolvedPath.Equals(gamePath, StringComparison.OrdinalIgnoreCase)) {
+                if (resolvedPath != null && !resolvedPath.Equals(gamePath, StringComparison.OrdinalIgnoreCase))
                     return this.ExtractModNameFromPath(resolvedPath);
-                }
             }
             catch {
-                // Silently fail if IPC throws unexpected errors
+                this.isPenumbraAvailable = false;
+                return string.Empty;
             }
         }
 

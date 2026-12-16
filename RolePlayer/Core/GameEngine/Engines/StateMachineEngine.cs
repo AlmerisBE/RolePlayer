@@ -18,9 +18,11 @@ public class StateMachineEngine : IGameEngine {
     public string CurrentStageDescription => this.currentStage?.GmDescription ?? string.Empty;
 
     private Dictionary<GameModuleConfig, DateTime> activeTimers = new();
+    private List<GameModuleConfig> expiredTimerBuffer = new();
+
     public IReadOnlyList<TimeSpan> RemainingTimers {
         get {
-            if (!this.IsRunning || this.activeTimers.Count == 0) return new List<TimeSpan>();
+            if (!this.IsRunning || this.activeTimers.Count == 0) return Array.Empty<TimeSpan>();
             var now = DateTime.Now;
             return this.activeTimers.Values.Select(t => t > now ? t - now : TimeSpan.Zero).ToList();
         }
@@ -96,6 +98,7 @@ public class StateMachineEngine : IGameEngine {
         this.IsRunning = false;
         this.framework.Update -= this.OnFrameworkUpdate;
         this.activeTimers.Clear();
+        this.expiredTimerBuffer.Clear();
         this.GameFinished?.Invoke();
     }
 
@@ -107,22 +110,26 @@ public class StateMachineEngine : IGameEngine {
     private void OnFrameworkUpdate(IFramework fw) {
         if (!this.IsRunning || this.currentStage == null || this.activeTimers.Count == 0) return;
 
-        var triggeredModules = new List<GameModuleConfig>();
+        var now = DateTime.Now;
+        this.expiredTimerBuffer.Clear();
 
-        foreach (var kvp in this.activeTimers.ToList()) {
-            if (DateTime.Now >= kvp.Value) {
-                triggeredModules.Add(kvp.Key);
-                this.activeTimers.Remove(kvp.Key);
-            }
+        foreach (var kvp in this.activeTimers)
+            if (now >= kvp.Value) this.expiredTimerBuffer.Add(kvp.Key);
+
+        if (this.expiredTimerBuffer.Count == 0) return;
+
+        // Snapshot expired modules only on expiration frame because actions may transition stages and mutate activeTimers
+        var triggeredModules = this.expiredTimerBuffer.ToArray();
+        this.expiredTimerBuffer.Clear();
+
+        foreach (var module in triggeredModules) this.activeTimers.Remove(module);
+
+        foreach (var module in triggeredModules) {
+            if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context))
+                this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
         }
 
-        if (triggeredModules.Count > 0) {
-            foreach (var module in triggeredModules) {
-                if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context))
-                    this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
-            }
-            this.EvaluateTransitions("Auto");
-        }
+        this.EvaluateTransitions("Auto");
     }
 
     public void AddParticipant(string name) {

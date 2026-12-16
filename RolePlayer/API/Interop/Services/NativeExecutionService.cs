@@ -5,6 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Client.UI.Shell;
 using RolePlayer.API.Interop.Contracts;
 using System;
+using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -44,7 +45,9 @@ public unsafe partial class NativeExecutionService : INativeExecutionService, ID
                 fixed (byte* ptr = parsedBytes)
                     this.executionMacro->Lines[i].SetString(ptr);
             }
-            else this.executionMacro->Lines[i].SetString(string.Empty);
+            else {
+                this.executionMacro->Lines[i].SetString(string.Empty);
+            }
         }
 
         shellModule->ExecuteMacro(this.executionMacro);
@@ -64,10 +67,8 @@ public unsafe partial class NativeExecutionService : INativeExecutionService, ID
         int lastIndex = 0;
 
         foreach (Match match in matches) {
-            if (match.Index > lastIndex) {
-                var textBytes = Encoding.UTF8.GetBytes(line.AsSpan(lastIndex, match.Index - lastIndex));
-                ms.Write(textBytes, 0, textBytes.Length);
-            }
+            if (match.Index > lastIndex)
+                WriteUtf8(ms, line.AsSpan(lastIndex, match.Index - lastIndex));
 
             if (uint.TryParse(match.Groups[1].ValueSpan, out uint group) && uint.TryParse(match.Groups[2].ValueSpan, out uint key)) {
                 var payload = new AutoTranslatePayload(group, key);
@@ -78,13 +79,25 @@ public unsafe partial class NativeExecutionService : INativeExecutionService, ID
             lastIndex = match.Index + match.Length;
         }
 
-        if (lastIndex < line.Length) {
-            var textBytes = Encoding.UTF8.GetBytes(line.AsSpan(lastIndex));
-            ms.Write(textBytes, 0, textBytes.Length);
-        }
+        if (lastIndex < line.Length)
+            WriteUtf8(ms, line.AsSpan(lastIndex));
 
         ms.WriteByte(0);
         return ms.ToArray();
+    }
+
+    private static void WriteUtf8(Stream stream, ReadOnlySpan<char> chars) {
+        if (chars.IsEmpty) return;
+
+        int byteCount = Encoding.UTF8.GetByteCount(chars);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(byteCount);
+        try {
+            int written = Encoding.UTF8.GetBytes(chars, buffer);
+            stream.Write(buffer, 0, written);
+        }
+        finally {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     public void Dispose() {

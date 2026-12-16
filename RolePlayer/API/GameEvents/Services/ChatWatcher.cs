@@ -89,10 +89,11 @@ public partial class ChatWatcher : IGameEventWatcher {
     private bool IsFallbackDiceRoll(string messageText) {
         if (CustomDiceCommandRegex().IsMatch(messageText)) return true;
 
-        if (this.dynamicDicePatterns == null || this.dynamicDicePatterns.Count == 0)
+        if (this.dynamicDicePatterns == null || this.dynamicDicePatterns.Count == 0) {
             return messageText.Contains("you roll", StringComparison.OrdinalIgnoreCase) ||
                    messageText.Contains("obtenez", StringComparison.OrdinalIgnoreCase) ||
                    messageText.Contains("würfelst", StringComparison.OrdinalIgnoreCase);
+        }
 
         return this.dynamicDicePatterns.Any(regex => regex.IsMatch(messageText));
     }
@@ -171,9 +172,13 @@ public partial class ChatWatcher : IGameEventWatcher {
                     MaxRoll = maxRoll
                 });
             }
-            else this.logger.Warning("[ChatWatcher] Failed to resolve a sender for the dice roll.");
+            else {
+                this.logger.Warning("[ChatWatcher] Failed to resolve a sender for the dice roll.");
+            }
         }
-        else this.logger.Warning($"[ChatWatcher] Failed to parse dice roll message: '{messageText}'");
+        else {
+            this.logger.Warning($"[ChatWatcher] Failed to parse dice roll message: '{messageText}'");
+        }
     }
 
     public void Dispose() {
