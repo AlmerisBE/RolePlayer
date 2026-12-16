@@ -8,14 +8,14 @@ using Xunit;
 
 public class LuminaEmoteProviderTests {
     [Fact]
-    public void GetBaseEmotes_FiltersOutEmptyNamesAndMapsCorrectly() {
+    public void GetBaseEmotes_WhenEmoteSheetIsNull_ReturnsEmptyCollection() {
         var mockDataManager = Substitute.For<IDataManager>();
         var mockUnlockSourceProvider = Substitute.For<IUnlockSourceProvider>();
-        var mockClientState = Substitute.For<IClientState>();
 
-        var provider = new LuminaEmoteProvider(mockDataManager, mockUnlockSourceProvider, mockClientState);
+        var provider = new LuminaEmoteProvider(mockDataManager, mockUnlockSourceProvider);
         var result = provider.GetBaseEmotes();
 
         Assert.NotNull(result);
+        Assert.Empty(result);
     }
 }

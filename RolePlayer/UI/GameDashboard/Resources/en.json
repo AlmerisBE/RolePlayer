@@ -71,5 +71,6 @@
   "channel_party": "Party",
   "channel_alliance": "Alliance",
   "channel_freecompany": "FC",
-  "channel_custom": "Custom"
+  "channel_custom": "Custom",
+  "host_timer_display": "Timer: {0}"
 }

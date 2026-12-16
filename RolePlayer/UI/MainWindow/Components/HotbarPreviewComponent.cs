@@ -6,7 +6,6 @@ using Dalamud.Interface.Textures.Internal;
 using Dalamud.Plugin.Services;
 using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Configuration.Models;
-using RolePlayer.UI.Hotbar.Components;
 using RolePlayer.UI.Hotbar.Contracts;
 using RolePlayer.UI.Hotbar.Models;
 using RolePlayer.UI.Localization.Contracts;
@@ -15,7 +14,7 @@ using System.Numerics;
 
 public class HotbarPreviewComponent {
     private IConfigurationService configService;
-    private HotbarManagerComponent hotbarManager;
+    private IContextManagementService contextService;
     private IHotbarResolverService resolverService;
     private ITextureProvider textureProvider;
     private ILocalizationService localization;
@@ -28,13 +27,13 @@ public class HotbarPreviewComponent {
 
     public HotbarPreviewComponent(
         IConfigurationService configService,
-        HotbarManagerComponent hotbarManager,
+        IContextManagementService contextService,
         IHotbarResolverService resolverService,
         ITextureProvider textureProvider,
         ILocalizationService localization) {
 
         this.configService = configService;
-        this.hotbarManager = hotbarManager;
+        this.contextService = contextService;
         this.resolverService = resolverService;
         this.textureProvider = textureProvider;
         this.localization = localization;
@@ -84,7 +83,7 @@ public class HotbarPreviewComponent {
 
                 ImGui.SetDragDropPayload(PayloadId, this.dummyPayload);
 
-                ImGui.Text(item.Name);
+                ImGui.TextUnformatted(item.Name);
                 if (iconWrap != null) ImGui.Image(iconWrap.Handle, new Vector2(IconSize, IconSize));
 
                 ImGui.EndDragDropSource();
@@ -97,7 +96,7 @@ public class HotbarPreviewComponent {
                     this.resolverService.UpdateCustomOrder(config, items, this.draggedItemIndex, index);
 
                     this.configService.Save();
-                    this.hotbarManager.RequestRefresh();
+                    this.contextService.NotifyHotbarsChanged();
 
                     this.draggedItemIndex = -1;
                 }

@@ -71,5 +71,6 @@
   "channel_party": "Gruppe",
   "channel_alliance": "Allianz",
   "channel_freecompany": "FG",
-  "channel_custom": "Benutzerdefiniert"
+  "channel_custom": "Benutzerdefiniert",
+  "host_timer_display": "Timer: {0}"
 }

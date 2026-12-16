@@ -5,21 +5,18 @@ using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.Core.Emotes.Models;
-using RolePlayer.UI.EmoteBrowser.Contracts;
 using System.Collections.Generic;
 using System.Linq;
 
 public class LuminaEmoteProvider : IRawEmoteRepository {
     private IDataManager dataManager;
     private IUnlockSourceProvider unlockSourceProvider;
-    private IClientState clientState;
 
     private readonly HashSet<uint> emotesWithVariations = new() { 50, 52, 53, 174 };
 
-    public LuminaEmoteProvider(IDataManager dataManager, IUnlockSourceProvider unlockSourceProvider, IClientState clientState) {
+    public LuminaEmoteProvider(IDataManager dataManager, IUnlockSourceProvider unlockSourceProvider) {
         this.dataManager = dataManager;
         this.unlockSourceProvider = unlockSourceProvider;
-        this.clientState = clientState;
     }
 
     public IEnumerable<EnrichedEmote> GetBaseEmotes() {
@@ -46,6 +43,7 @@ public class LuminaEmoteProvider : IRawEmoteRepository {
                     Id = e.RowId,
                     Name = e.Name.ToString(),
                     IconId = e.Icon,
+                    UnlockLink = e.UnlockLink,
                     IsUnlockable = e.UnlockLink != 0,
                     UnlockRequirement = this.unlockSourceProvider.GetUnlockSource(e.RowId),
                     Category = e.EmoteCategory.IsValid ? e.EmoteCategory.Value.Name.ToString() : string.Empty,

@@ -12,6 +12,7 @@ public class PlayerNameNormalizerTests {
     [InlineData("Ysaline Sylv'anir\uE05DMoogle", "Ysaline Sylv'anir@Moogle")]
     [InlineData("\uE05DYsaline Sylv'anir@Cerberus", "Ysaline Sylv'anir@Cerberus")]
     [InlineData("  ★ Ysaline Sylv'anir@Phoenix  ", "Ysaline Sylv'anir@Phoenix")]
+    [InlineData("★★★", "")]
     [InlineData("", "")]
     [InlineData("   ", "")]
     public void Normalize_PreservesServerAndCleansLeadingSpecialCharacters(string input, string expected) {

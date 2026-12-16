@@ -38,22 +38,25 @@ public class HotkeyServiceTests {
     }
 
     [Fact]
-    public void RegisterHotkey_OverwritesExisting_WhenKeyCombinationIsIdentical() {
+    public void RegisterHotkey_OverwritesExistingAndUpdatesDirectLookups() {
         var key = new KeyCombination { Key = VirtualKey.F1, Ctrl = true };
+        var macroId = Guid.NewGuid();
         var action1 = new ActionReference { Type = ActionType.Emote, EmoteId = 50 };
-        var action2 = new ActionReference { Type = ActionType.Macro, MacroId = Guid.NewGuid() };
+        var action2 = new ActionReference { Type = ActionType.Macro, MacroId = macroId };
 
-        var service = new HotkeyService(this.keyState, this.pluginInterface, this.configService, this.emoteExecution, this.macroExecution, this.macroManagement);
+        using var service = new HotkeyService(this.keyState, this.pluginInterface, this.configService, this.emoteExecution, this.macroExecution, this.macroManagement);
 
         service.RegisterHotkey(key, action1);
-        Assert.Single(this.profile.Hotkeys);
-        Assert.Equal(action1, this.profile.Hotkeys[0].Action);
+        Assert.Equal(key, service.GetAssignedKeyForEmote(50));
 
         service.RegisterHotkey(key, action2);
-        Assert.Single(this.profile.Hotkeys);
-        Assert.Equal(action2, this.profile.Hotkeys[0].Action);
+        Assert.Null(service.GetAssignedKeyForEmote(50));
+        Assert.Equal(key, service.GetAssignedKeyForMacro(macroId));
 
-        this.configService.Received(2).Save();
+        service.UnregisterHotkey(key);
+        Assert.Null(service.GetAssignedKeyForMacro(macroId));
+
+        this.configService.Received(3).Save();
     }
 
     [Fact]
@@ -62,11 +65,12 @@ public class HotkeyServiceTests {
         var action = new ActionReference { Type = ActionType.Emote, EmoteId = 42 };
         this.profile.Hotkeys.Add(new HotkeyBinding { Key = key, Action = action });
 
-        var service = new HotkeyService(this.keyState, this.pluginInterface, this.configService, this.emoteExecution, this.macroExecution, this.macroManagement);
+        using var service = new HotkeyService(this.keyState, this.pluginInterface, this.configService, this.emoteExecution, this.macroExecution, this.macroManagement);
 
         var result = service.GetAssignedKey(action);
 
         Assert.NotNull(result);
         Assert.Equal(VirtualKey.F5, result.Key);
+        Assert.Equal(VirtualKey.F5, service.GetAssignedKeyForEmote(42)?.Key);
     }
 }

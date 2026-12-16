@@ -7,7 +7,7 @@ public class DashboardCommand : ICommand {
     private GameDashboardWindow window;
 
     public string CommandTrigger => "host";
-    public string Description => "Ouvre le tableau de bord du Maître du Jeu.";
+    public string Description => "Opens the Game Master dashboard.";
 
     public DashboardCommand(GameDashboardWindow window) {
         this.window = window;

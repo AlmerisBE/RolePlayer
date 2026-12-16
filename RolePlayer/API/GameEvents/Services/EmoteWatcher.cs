@@ -4,6 +4,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using Lumina.Excel.Sheets;
+using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.API.GameEvents.Contracts;
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -11,33 +12,57 @@ using System;
 using System.Collections.Generic;
 
 public class EmoteWatcher : IGameEventWatcher {
+    private const int PruneIntervalFrames = 300;
+
     private IObjectTable objectTable;
     private IFramework framework;
     private IPlayerNameNormalizer nameNormalizer;
     private IDataManager dataManager;
+    private Func<IPlayerCharacter, uint> emoteIdReader;
+    private Func<IPlayerCharacter, uint> worldIdReader;
+    private Func<uint, string> worldNameResolver;
 
     private HashSet<string> participants = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<nint, uint> previousEmotes = new();
+    private Dictionary<ulong, uint> previousEmotes = new();
+    private Dictionary<uint, string> worldNameCache = new();
+    private HashSet<ulong> activeEntityKeys = new();
+    private List<ulong> staleKeysBuffer = new();
+    private int cleanupCounter = 0;
     private bool isWatching;
 
     public event Action<GameEvent>? EventFired;
     public bool RestrictToParticipants { get; set; } = true;
 
+    [ActivatorUtilitiesConstructor]
     public EmoteWatcher(
         IObjectTable objectTable,
         IFramework framework,
         IPlayerNameNormalizer nameNormalizer,
-        IDataManager dataManager) {
+        IDataManager dataManager)
+        : this(objectTable, framework, nameNormalizer, dataManager, ReadNativeEmoteId, null, null) { }
+
+    public EmoteWatcher(
+        IObjectTable objectTable,
+        IFramework framework,
+        IPlayerNameNormalizer nameNormalizer,
+        IDataManager dataManager,
+        Func<IPlayerCharacter, uint> emoteIdReader,
+        Func<IPlayerCharacter, uint>? worldIdReader = null,
+        Func<uint, string>? worldNameResolver = null) {
 
         this.objectTable = objectTable;
         this.framework = framework;
         this.nameNormalizer = nameNormalizer;
         this.dataManager = dataManager;
+        this.emoteIdReader = emoteIdReader;
+        this.worldIdReader = worldIdReader ?? ReadNativeWorldId;
+        this.worldNameResolver = worldNameResolver ?? this.ResolveLuminaWorldName;
     }
 
     public void Start() {
         if (this.isWatching) return;
         this.previousEmotes.Clear();
+        this.cleanupCounter = 0;
         this.framework.Update += this.OnFrameworkUpdate;
         this.isWatching = true;
     }
@@ -47,6 +72,8 @@ public class EmoteWatcher : IGameEventWatcher {
         this.framework.Update -= this.OnFrameworkUpdate;
         this.isWatching = false;
         this.previousEmotes.Clear();
+        this.activeEntityKeys.Clear();
+        this.staleKeysBuffer.Clear();
     }
 
     public void SetParticipants(IEnumerable<string> participantNames) {
@@ -57,44 +84,109 @@ public class EmoteWatcher : IGameEventWatcher {
         this.participants.Clear();
     }
 
-    private unsafe void OnFrameworkUpdate(IFramework fw) {
+    private void OnFrameworkUpdate(IFramework fw) {
         var localPlayer = this.objectTable.LocalPlayer;
         if (localPlayer == null) return;
 
-        uint localWorldId = localPlayer.HomeWorld.RowId;
+        if (this.RestrictToParticipants && this.participants.Count == 0) return;
+
+        bool shouldPrune = false;
+        this.cleanupCounter++;
+        if (this.cleanupCounter >= PruneIntervalFrames) {
+            this.cleanupCounter = 0;
+            if (this.previousEmotes.Count > 0) {
+                shouldPrune = true;
+                this.activeEntityKeys.Clear();
+            }
+        }
+
+        uint localWorldId = this.worldIdReader(localPlayer);
 
         foreach (var obj in this.objectTable) {
-            // Check specifically for Player Characters to access HomeWorld safely
             if (obj is not IPlayerCharacter chara) continue;
 
-            string name = this.nameNormalizer.Normalize(chara.Name.TextValue);
+            ulong entityKey = ResolveEntityKey(chara);
+            uint currentEmote = this.emoteIdReader(chara);
 
-            if (chara.HomeWorld.RowId != localWorldId && chara.HomeWorld.RowId != 0) {
-                var worldSheet = this.dataManager.GetExcelSheet<World>();
-                if (worldSheet != null) {
-                    var world = worldSheet.GetRowOrDefault(chara.HomeWorld.RowId);
-                    if (world.HasValue) name = $"{name}@{world.Value.Name.ToString()}";
-                }
+            if (shouldPrune && currentEmote != 0) this.activeEntityKeys.Add(entityKey);
+
+            this.previousEmotes.TryGetValue(entityKey, out uint previousEmote);
+            if (currentEmote == previousEmote) continue;
+
+            if (currentEmote == 0) {
+                this.previousEmotes.Remove(entityKey);
+                continue;
             }
+
+            this.previousEmotes[entityKey] = currentEmote;
+
+            string name = this.ResolveFormattedPlayerName(chara, localWorldId);
+            if (string.IsNullOrEmpty(name)) continue;
 
             if (this.RestrictToParticipants && !this.participants.Contains(name)) continue;
 
-            var ptr = (Character*)chara.Address;
-            if (ptr == null) continue;
-
-            uint currentEmote = ptr->EmoteController.EmoteId;
-            this.previousEmotes.TryGetValue(chara.Address, out uint previousEmote);
-
-            if (currentEmote != 0 && currentEmote != previousEmote) {
-                this.EventFired?.Invoke(new EmoteGameEvent {
-                    Sender = name,
-                    EmoteId = currentEmote
-                });
-            }
-
-            this.previousEmotes[chara.Address] = currentEmote;
+            this.EventFired?.Invoke(new EmoteGameEvent {
+                Sender = name,
+                EmoteId = currentEmote
+            });
         }
+
+        if (shouldPrune) this.PruneStaleEntities();
     }
+
+    private string ResolveFormattedPlayerName(IPlayerCharacter chara, uint localWorldId) {
+        if (chara.Name == null) return string.Empty;
+
+        string name = this.nameNormalizer.Normalize(chara.Name.TextValue);
+        if (string.IsNullOrEmpty(name)) return string.Empty;
+
+        uint charaWorldId = this.worldIdReader(chara);
+        if (charaWorldId != 0 && charaWorldId != localWorldId && !name.Contains('@')) {
+            string worldName = this.worldNameResolver(charaWorldId);
+            if (!string.IsNullOrEmpty(worldName)) name = $"{name}@{worldName}";
+        }
+
+        return name;
+    }
+
+    private string ResolveLuminaWorldName(uint worldId) {
+        if (this.worldNameCache.TryGetValue(worldId, out var cachedName)) return cachedName;
+
+        var worldSheet = this.dataManager.GetExcelSheet<World>();
+        if (worldSheet == null) return string.Empty;
+
+        var world = worldSheet.GetRowOrDefault(worldId);
+        if (!world.HasValue) return string.Empty;
+
+        string worldName = world.Value.Name.ToString();
+        if (!string.IsNullOrEmpty(worldName)) this.worldNameCache[worldId] = worldName;
+        return worldName;
+    }
+
+    private void PruneStaleEntities() {
+        this.staleKeysBuffer.Clear();
+
+        foreach (var key in this.previousEmotes.Keys)
+            if (!this.activeEntityKeys.Contains(key)) this.staleKeysBuffer.Add(key);
+
+        foreach (var staleKey in this.staleKeysBuffer) this.previousEmotes.Remove(staleKey);
+
+        this.staleKeysBuffer.Clear();
+        this.activeEntityKeys.Clear();
+    }
+
+    private static ulong ResolveEntityKey(IPlayerCharacter chara) {
+        if (chara.GameObjectId != 0) return chara.GameObjectId;
+        if (chara.EntityId != 0) return chara.EntityId;
+        return (ulong)chara.Address;
+    }
+
+    private static unsafe uint ReadNativeEmoteId(IPlayerCharacter chara) {
+        var ptr = (Character*)chara.Address;
+        return ptr != null ? ptr->EmoteController.EmoteId : 0u;
+    }
+
+    private static uint ReadNativeWorldId(IPlayerCharacter chara) => chara.HomeWorld.RowId;
 
     public void Dispose() {
         this.Stop();

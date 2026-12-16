@@ -4,6 +4,7 @@ using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 using RolePlayer.Core.Macros.Contracts;
 using RolePlayer.Core.Macros.Models;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -40,9 +41,8 @@ public class AutoTranslateProvider : IAutoTranslateService {
         if (!this.isLoaded) this.LoadCache();
         if (string.IsNullOrWhiteSpace(query) || query.Length < 2) return Enumerable.Empty<AutoTranslateResult>();
 
-        var lowerQuery = query.ToLowerInvariant();
         return this.cache
-            .Where(r => r.DisplayText.ToLowerInvariant().Contains(lowerQuery))
+            .Where(r => r.DisplayText.Contains(query, StringComparison.OrdinalIgnoreCase))
             .Take(30);
     }
 }

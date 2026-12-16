@@ -89,4 +89,40 @@ public class HotbarResolverServiceTests {
         Assert.Single(result);
         Assert.Equal(4u, result[0].EmoteId);
     }
+
+    [Fact]
+    public void ResolveItems_DynamicMode_MatchesPenumbraModNameAndAssignedTags() {
+        var mockGroupService = Substitute.For<IGroupManagementService>();
+        var mockTagService = Substitute.For<ITagManagementService>();
+        var mockMacroService = Substitute.For<IMacroManagementService>();
+        var mockContextService = Substitute.For<IContextManagementService>();
+
+        mockMacroService.GetMacros().Returns(new List<RoleplayMacro>());
+        mockTagService.GetTagsForEmote(1).Returns(new[] { "CozyIdle" });
+
+        var emotes = this.GetDummyEmotes();
+        emotes[3].ModName = "Salsa Motion Pack";
+
+        var service = new HotbarResolverService(mockGroupService, mockTagService, mockMacroService, mockContextService);
+
+        var modQueryConfig = new HotbarConfig {
+            PopulationMode = HotbarPopulationMode.Dynamic,
+            SearchQuery = "salsa motion",
+            TargetType = HotbarTargetType.Emotes
+        };
+
+        var modResult = service.ResolveItemsForHotbar(modQueryConfig, emotes);
+        Assert.Single(modResult);
+        Assert.Equal(4u, modResult[0].EmoteId);
+
+        var tagQueryConfig = new HotbarConfig {
+            PopulationMode = HotbarPopulationMode.Dynamic,
+            SearchQuery = "cozyidle",
+            TargetType = HotbarTargetType.Emotes
+        };
+
+        var tagResult = service.ResolveItemsForHotbar(tagQueryConfig, emotes);
+        Assert.Single(tagResult);
+        Assert.Equal(1u, tagResult[0].EmoteId);
+    }
 }

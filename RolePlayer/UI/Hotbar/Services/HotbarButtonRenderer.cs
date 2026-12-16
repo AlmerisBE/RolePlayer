@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.Hotbar.Components;
+﻿namespace RolePlayer.UI.Hotbar.Services;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -46,7 +46,8 @@ public class HotbarButtonRenderer : IHotbarButtonRenderer {
                 return;
             }
 
-            ImGui.PushID($"item_{(item.EmoteId.HasValue ? item.EmoteId.ToString() : item.MacroId.ToString())}");
+            if (item.EmoteId.HasValue) ImGui.PushID((int)item.EmoteId.Value);
+            else ImGui.PushID(item.Name);
             idPushed = true;
 
             var size = new Vector2(iconSize, iconSize);
@@ -80,7 +81,9 @@ public class HotbarButtonRenderer : IHotbarButtonRenderer {
             this.DrawHotkeyOverlay(item, drawPos, drawList);
 
             if (isHovered) {
-                string tooltipText = item.IsModded ? $"★ {item.Name}\n{this.localization.Translate("hotbar_tooltip_mod")} {item.ModName}\n{item.CommandText}" : $"{item.Name}\n{item.CommandText}";
+                string tooltipText = item.IsModded
+                    ? $"★ {item.Name}\n{this.localization.Translate("hotbar_tooltip_mod")} {item.ModName}\n{item.CommandText}"
+                    : $"{item.Name}\n{item.CommandText}";
                 if (item.HasVariations) tooltipText += $"\n{this.localization.Translate("hotbar_tooltip_variation")}";
                 ImGui.SetTooltip(tooltipText);
             }
@@ -107,13 +110,10 @@ public class HotbarButtonRenderer : IHotbarButtonRenderer {
     }
 
     private void DrawHotkeyOverlay(ResolvedHotbarItem item, Vector2 drawPos, ImDrawListPtr drawList) {
-        var actionRef = new ActionReference {
-            Type = item.EmoteId.HasValue ? ActionType.Emote : ActionType.Macro,
-            EmoteId = item.EmoteId ?? 0,
-            MacroId = item.MacroId ?? Guid.Empty
-        };
+        KeyCombination? assignedKey = item.EmoteId.HasValue
+            ? this.hotkeyService.GetAssignedKeyForEmote(item.EmoteId.Value)
+            : (item.MacroId.HasValue ? this.hotkeyService.GetAssignedKeyForMacro(item.MacroId.Value) : null);
 
-        var assignedKey = this.hotkeyService.GetAssignedKey(actionRef);
         if (assignedKey == null) return;
 
         assignedKey.GetAbbreviatedFormat(out string modifiers, out string mainKey);
@@ -122,7 +122,6 @@ public class HotbarButtonRenderer : IHotbarButtonRenderer {
         float normalFontSize = ImGui.GetFontSize();
         float smallFontSize = normalFontSize * 0.75f;
 
-        // Remplacement de CalcTextSizeA par un calcul vectoriel linéaire supporté par l'API standard
         Vector2 modifiersSize = string.IsNullOrEmpty(modifiers) ? Vector2.Zero : ImGui.CalcTextSize(modifiers) * 0.75f;
         Vector2 mainKeySize = ImGui.CalcTextSize(mainKey);
 

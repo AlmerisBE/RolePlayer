@@ -8,7 +8,6 @@ using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.Core.Macros.Contracts;
 using RolePlayer.Core.MetaData.Contracts;
 using RolePlayer.UI.EmoteBrowser.Contracts;
-using RolePlayer.UI.Hotbar.Components;
 using RolePlayer.UI.Input.Components;
 using RolePlayer.UI.Input.Contracts;
 using RolePlayer.UI.Localization.Contracts;
@@ -16,7 +15,6 @@ using System.Linq;
 using System.Numerics;
 
 public class EmoteDetailsPanel {
-    private IEmoteModState modStateProvider;
     private IEmoteSelectionState selectionState;
     private IEmoteDebugService debugService;
     private IEmoteExecutionService executionService;
@@ -24,14 +22,12 @@ public class EmoteDetailsPanel {
     private IGroupManagementService groupManagementService;
     private IConfigurationService configurationService;
     private IContextManagementService contextService;
-    private HotbarManagerComponent hotbarManager;
     private ILocalizationService localization;
     private IMacroManagementService macroService;
     private IHotkeyService hotkeyService;
     private HotkeyAssignerModal hotkeyAssignerModal;
 
     public EmoteDetailsPanel(
-        IEmoteModState modStateProvider,
         IEmoteSelectionState selectionState,
         IEmoteDebugService debugService,
         IEmoteExecutionService executionService,
@@ -39,13 +35,11 @@ public class EmoteDetailsPanel {
         IGroupManagementService groupManagementService,
         IConfigurationService configurationService,
         IContextManagementService contextService,
-        HotbarManagerComponent hotbarManager,
         ILocalizationService localization,
         IMacroManagementService macroService,
         IHotkeyService hotkeyService,
         HotkeyAssignerModal hotkeyAssignerModal) {
 
-        this.modStateProvider = modStateProvider;
         this.selectionState = selectionState;
         this.debugService = debugService;
         this.executionService = executionService;
@@ -53,7 +47,6 @@ public class EmoteDetailsPanel {
         this.groupManagementService = groupManagementService;
         this.configurationService = configurationService;
         this.contextService = contextService;
-        this.hotbarManager = hotbarManager;
         this.localization = localization;
         this.macroService = macroService;
         this.hotkeyService = hotkeyService;
@@ -110,8 +103,8 @@ public class EmoteDetailsPanel {
                 ImGui.PopStyleColor();
             }
 
-            var modName = this.modStateProvider.GetModNameModifyingEmote(emote.Id);
-            if (!string.IsNullOrEmpty(modName)) ImGui.TextColored(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.localization.Translate("browser_details_modified_by", modName));
+            if (emote.IsModded && !string.IsNullOrEmpty(emote.ModName))
+                ImGui.TextColored(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.localization.Translate("browser_details_modified_by", emote.ModName));
 
             ImGui.Spacing();
 
@@ -120,13 +113,17 @@ public class EmoteDetailsPanel {
                 ImGui.TableSetupColumn("Cmd", ImGuiTableColumnFlags.WidthStretch);
 
                 ImGui.TableNextRow();
-                ImGui.TableNextColumn(); ImGui.TextDisabled(this.localization.Translate("browser_details_command"));
-                ImGui.TableNextColumn(); ImGui.TextUnformatted(emote.LocalizedCommand);
+                ImGui.TableNextColumn();
+                ImGui.TextDisabled(this.localization.Translate("browser_details_command"));
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(emote.LocalizedCommand);
 
                 if (!string.IsNullOrEmpty(emote.EnglishCommand) && emote.EnglishCommand != emote.LocalizedCommand) {
                     ImGui.TableNextRow();
-                    ImGui.TableNextColumn(); ImGui.TextDisabled(this.localization.Translate("browser_details_english"));
-                    ImGui.TableNextColumn(); ImGui.TextUnformatted(emote.EnglishCommand);
+                    ImGui.TableNextColumn();
+                    ImGui.TextDisabled(this.localization.Translate("browser_details_english"));
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(emote.EnglishCommand);
                 }
                 ImGui.EndTable();
             }
@@ -136,51 +133,45 @@ public class EmoteDetailsPanel {
             ImGui.Spacing();
 
             if (emote.IsUnlocked) {
-                if (ImGui.Button(this.localization.Translate("browser_details_execute"), new Vector2(-1, 30))) this.executionService.ExecuteEmote(emote.Id);
+                if (ImGui.Button(this.localization.Translate("browser_details_execute"), new Vector2(-1, 30)))
+                    this.executionService.ExecuteEmote(emote.Id);
 
                 ImGui.Spacing();
 
                 ImGui.SetNextItemWidth(-1f);
                 if (ImGui.BeginCombo("##AppendToMacroCombo", this.localization.Translate("browser_ctx_append_macro"))) {
                     var unlockedMacros = this.macroService.GetMacros().Where(m => !m.IsLocked).ToList();
-                    if (!unlockedMacros.Any()) {
+                    if (unlockedMacros.Count == 0)
                         ImGui.Selectable(this.localization.Translate("browser_ctx_no_unlocked_macros"), false, ImGuiSelectableFlags.Disabled);
-                    }
                     else {
-                        foreach (var m in unlockedMacros) {
+                        foreach (var m in unlockedMacros)
                             if (ImGui.Selectable(m.Name)) this.macroService.AppendToMacro(m.Id, emote.LocalizedCommand);
-                        }
                     }
                     ImGui.EndCombo();
                 }
             }
-            else {
-                ImGui.TextDisabled(this.localization.Translate("browser_details_not_unlocked"));
-            }
+            else ImGui.TextDisabled(this.localization.Translate("browser_details_not_unlocked"));
 
             ImGui.Spacing();
             ImGui.Separator();
             ImGui.Spacing();
 
-            var actionRef = new ActionReference { Type = ActionType.Emote, EmoteId = emote.Id };
-            var currentHotkey = this.hotkeyService.GetAssignedKey(actionRef);
+            var currentHotkey = this.hotkeyService.GetAssignedKeyForEmote(emote.Id);
 
             if (currentHotkey != null) {
                 ImGui.TextUnformatted(this.localization.Translate("hotkey_current", currentHotkey.ToString()));
 
-                if (ImGui.Button(this.localization.Translate("hotkey_assign_title"))) {
-                    this.hotkeyAssignerModal.Open(actionRef);
-                }
+                if (ImGui.Button(this.localization.Translate("hotkey_assign_title")))
+                    this.hotkeyAssignerModal.Open(new ActionReference { Type = ActionType.Emote, EmoteId = emote.Id });
+
                 ImGui.SameLine();
-                if (ImGui.Button(this.localization.Translate("hotkey_remove"))) {
+                if (ImGui.Button(this.localization.Translate("hotkey_remove")))
                     this.hotkeyService.UnregisterHotkey(currentHotkey);
-                }
             }
             else {
                 ImGui.TextDisabled(this.localization.Translate("hotkey_none"));
-                if (ImGui.Button(this.localization.Translate("hotkey_assign_title"))) {
-                    this.hotkeyAssignerModal.Open(actionRef);
-                }
+                if (ImGui.Button(this.localization.Translate("hotkey_assign_title")))
+                    this.hotkeyAssignerModal.Open(new ActionReference { Type = ActionType.Emote, EmoteId = emote.Id });
             }
 
             this.hotkeyAssignerModal.Draw();
@@ -207,7 +198,8 @@ public class EmoteDetailsPanel {
             ImGui.Separator();
             ImGui.Spacing();
 
-            if (ImGui.Button(this.localization.Translate("browser_details_debug"), new Vector2(-1, 0))) this.debugService.LogEmoteDetails(emote.Id);
+            if (ImGui.Button(this.localization.Translate("browser_details_debug"), new Vector2(-1, 0)))
+                this.debugService.LogEmoteDetails(emote.Id);
         }
         ImGui.EndChild();
     }
@@ -216,15 +208,13 @@ public class EmoteDetailsPanel {
         ImGui.TextDisabled(this.localization.Translate("browser_details_static_hotbars"));
 
         var context = this.contextService.GetCurrentContext();
-        var manualHotbars = context.Hotbars.Where(h => h.PopulationMode == HotbarPopulationMode.Manual).ToList();
-
-        if (!manualHotbars.Any()) {
-            ImGui.TextDisabled(this.localization.Translate("browser_details_no_manual_hotbars"));
-            return;
-        }
-
+        bool hasAnyManualHotbar = false;
         bool hotbarChanged = false;
-        foreach (var hotbar in manualHotbars) {
+
+        foreach (var hotbar in context.Hotbars) {
+            if (hotbar.PopulationMode != HotbarPopulationMode.Manual) continue;
+            hasAnyManualHotbar = true;
+
             bool isInHotbar = hotbar.ManualEmoteIds.Contains(emoteId);
             if (ImGui.Checkbox($"{hotbar.Name}##hb_{hotbar.Id}", ref isInHotbar)) {
                 if (isInHotbar) hotbar.ManualEmoteIds.Add(emoteId);
@@ -234,9 +224,14 @@ public class EmoteDetailsPanel {
             }
         }
 
+        if (!hasAnyManualHotbar) {
+            ImGui.TextDisabled(this.localization.Translate("browser_details_no_manual_hotbars"));
+            return;
+        }
+
         if (hotbarChanged) {
             this.configurationService.Save();
-            this.hotbarManager.RequestRefresh();
+            this.contextService.NotifyHotbarsChanged();
         }
     }
 
@@ -255,12 +250,12 @@ public class EmoteDetailsPanel {
 
             ImGui.SetNextItemWidth(-1f);
             if (ImGui.BeginCombo("##GroupCombo", previewValue)) {
-                if (ImGui.Selectable(this.localization.Translate("browser_none"), string.IsNullOrEmpty(currentGroup))) removeGroup = true;
+                if (ImGui.Selectable(this.localization.Translate("browser_none"), string.IsNullOrEmpty(currentGroup)))
+                    removeGroup = true;
 
                 foreach (var group in this.groupManagementService.GetGroups()) {
                     var isSelected = group.Name == currentGroup;
                     if (ImGui.Selectable(group.Name, isSelected)) groupToAssign = group.Name;
-
                     if (isSelected) ImGui.SetItemDefaultFocus();
                 }
                 ImGui.EndCombo();
@@ -296,7 +291,8 @@ public class EmoteDetailsPanel {
                 ImGui.TextUnformatted(tag);
 
                 ImGui.TableNextColumn();
-                if (ImGui.Button($"{this.localization.Translate("browser_details_remove")}##{tag}", new Vector2(-1f, 0))) tagToRemove = tag;
+                if (ImGui.Button($"{this.localization.Translate("browser_details_remove")}##{tag}", new Vector2(-1f, 0)))
+                    tagToRemove = tag;
             }
             ImGui.EndTable();
         }
@@ -316,15 +312,15 @@ public class EmoteDetailsPanel {
             ImGui.SetNextItemWidth(-1f);
             if (availableTags.Count > 0) {
                 if (ImGui.BeginCombo("##addTagCombo", this.localization.Translate("browser_details_select_tag"))) {
-                    foreach (var tag in availableTags) {
+                    foreach (var tag in availableTags)
                         if (ImGui.Selectable(tag)) tagToAdd = tag;
-                    }
                     ImGui.EndCombo();
                 }
             }
             else {
                 ImGui.BeginDisabled();
-                if (ImGui.BeginCombo("##addTagCombo", this.localization.Translate("browser_details_no_available_tags"))) ImGui.EndCombo();
+                if (ImGui.BeginCombo("##addTagCombo", this.localization.Translate("browser_details_no_available_tags")))
+                    ImGui.EndCombo();
                 ImGui.EndDisabled();
             }
             ImGui.EndTable();

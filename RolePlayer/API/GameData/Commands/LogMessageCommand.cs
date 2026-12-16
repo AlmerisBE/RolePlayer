@@ -7,12 +7,15 @@ using RolePlayer.UI.Command.Contracts;
 using System;
 using System.Text.RegularExpressions;
 
-public class LogMessageCommand : ICommand {
+public partial class LogMessageCommand : ICommand {
     private IDataManager dataManager;
     private ILoggerService logger;
 
     public string CommandTrigger => "logmessage";
     public string Description => "Dumps Excel sheet data to the plugin log. Usage: /roleplayer logmessage [search]";
+
+    [GeneratedRegex(@"[\x00-\x1F]+", RegexOptions.CultureInvariant)]
+    private static partial Regex ControlCharactersRegex();
 
     public LogMessageCommand(IDataManager dataManager, ILoggerService logger) {
         this.dataManager = dataManager;
@@ -30,7 +33,7 @@ public class LogMessageCommand : ICommand {
             if (string.IsNullOrWhiteSpace(rawText)) continue;
 
             if (rawText.Contains(keyword, StringComparison.OrdinalIgnoreCase)) {
-                string cleanText = Regex.Replace(rawText, @"[\x00-\x1F]+", "|");
+                string cleanText = ControlCharactersRegex().Replace(rawText, "|");
                 this.logger.Info($"[ID: {row.RowId}] {cleanText}");
             }
         }

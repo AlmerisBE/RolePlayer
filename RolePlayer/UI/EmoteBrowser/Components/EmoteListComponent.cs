@@ -11,7 +11,7 @@ using RolePlayer.Core.Emotes.Models;
 using RolePlayer.UI.EmoteBrowser.Contracts;
 using RolePlayer.UI.Localization.Contracts;
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using System.Numerics;
 
 public class EmoteListComponent {
@@ -44,83 +44,102 @@ public class EmoteListComponent {
         if (ImGui.BeginChild("EmoteListScrollArea", new Vector2(0, 0), false, ImGuiWindowFlags.None)) {
             var tableFlags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.Sortable | ImGuiTableFlags.SizingFixedFit;
 
-            foreach (var groupKvp in presenter.GroupedEmotes.OrderBy(k => k.Key)) {
+            foreach (var groupKvp in presenter.OrderedGroups) {
                 bool isNodeOpen = true;
 
-                if (context.CurrentGrouping != GroupingMode.None) isNodeOpen = ImGui.CollapsingHeader($"{groupKvp.Key} ({groupKvp.Value.Count})###Header_{groupKvp.Key}", ImGuiTreeNodeFlags.DefaultOpen);
+                if (context.CurrentGrouping != GroupingMode.None)
+                    isNodeOpen = ImGui.CollapsingHeader($"{groupKvp.Key} ({groupKvp.Value.Count})###Header_{groupKvp.Key}", ImGuiTreeNodeFlags.DefaultOpen);
 
-                if (isNodeOpen) {
-                    if (ImGui.BeginTable($"AllEmotesTable_{groupKvp.Key}", 4, tableFlags)) {
-                        ImGui.TableSetupColumn(this.localization.Translate("browser_col_icon"), ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort, 32f);
-                        ImGui.TableSetupColumn(this.localization.Translate("browser_col_name"), ImGuiTableColumnFlags.WidthStretch, 0.4f);
-                        ImGui.TableSetupColumn(this.localization.Translate("browser_col_command"), ImGuiTableColumnFlags.WidthStretch, 0.4f);
-                        ImGui.TableSetupColumn(this.localization.Translate("browser_col_action"), ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort, 40f);
-                        ImGui.TableHeadersRow();
+                if (isNodeOpen && ImGui.BeginTable($"AllEmotesTable_{groupKvp.Key}", 4, tableFlags)) {
+                    ImGui.TableSetupColumn(this.localization.Translate("browser_col_icon"), ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort, 32f);
+                    ImGui.TableSetupColumn(this.localization.Translate("browser_col_name"), ImGuiTableColumnFlags.WidthStretch, 0.4f);
+                    ImGui.TableSetupColumn(this.localization.Translate("browser_col_command"), ImGuiTableColumnFlags.WidthStretch, 0.4f);
+                    ImGui.TableSetupColumn(this.localization.Translate("browser_col_action"), ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort, 40f);
+                    ImGui.TableHeadersRow();
 
-                        var sortSpecs = ImGui.TableGetSortSpecs();
-                        if (sortSpecs.SpecsDirty) {
-                            presenter.SetSort(sortSpecs.Specs.ColumnIndex, sortSpecs.Specs.SortDirection == ImGuiSortDirection.Descending);
-                            sortSpecs.SpecsDirty = false;
-                        }
-
-                        foreach (var emote in groupKvp.Value) {
-                            ImGui.TableNextRow();
-
-                            var isSelected = this.selectionState.SelectedEmote?.Id == emote.Id;
-                            var hasCustomColor = false;
-
-                            if (!emote.IsUnlocked) {
-                                ImGui.PushStyleColor(ImGuiCol.Text, 0xFF808080);
-                                hasCustomColor = true;
-                            }
-                            else if (emote.IsModded) {
-                                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.2f, 0.8f, 0.2f, 1.0f));
-                                hasCustomColor = true;
-                            }
-
-                            ImGui.TableNextColumn();
-                            if (ImGui.Selectable($"##select_{emote.Id}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, 24))) this.selectionState.SelectedEmote = isSelected ? null : emote;
-
-                            // Captures the need to refresh without mutating the collection during iteration
-                            if (this.contextMenuComponent.Draw(emote, context)) refreshRequested = true;
-
-                            ImGui.SameLine();
-
-                            this.DrawIconPreview(emote, 24f);
-
-                            ImGui.TableNextColumn();
-                            var displayName = emote.IsModded ? $"★ {emote.Name}" : emote.Name;
-                            ImGui.AlignTextToFramePadding();
-                            ImGui.Text(displayName);
-
-                            ImGui.TableNextColumn();
-                            ImGui.AlignTextToFramePadding();
-                            var commandText = emote.LocalizedCommand;
-
-                            if (this.clientState.ClientLanguage != ClientLanguage.English && !string.IsNullOrEmpty(emote.EnglishCommand) && emote.EnglishCommand != emote.LocalizedCommand) commandText += $" / {emote.EnglishCommand}";
-
-                            ImGui.Text(commandText);
-
-                            ImGui.TableNextColumn();
-                            if (emote.IsUnlocked) {
-                                ImGui.PushFont(UiBuilder.IconFont);
-                                if (ImGui.Button($"{FontAwesomeIcon.Play.ToIconString()}##{emote.Id}", new Vector2(-1, 24))) this.executionService.ExecuteEmote(emote.Id);
-                                ImGui.PopFont();
-
-                                if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("browser_ctx_execute"));
-                            }
-
-                            if (hasCustomColor) ImGui.PopStyleColor();
-                        }
-                        ImGui.EndTable();
+                    var sortSpecs = ImGui.TableGetSortSpecs();
+                    if (sortSpecs.SpecsDirty) {
+                        presenter.SetSort(sortSpecs.Specs.ColumnIndex, sortSpecs.Specs.SortDirection == ImGuiSortDirection.Descending);
+                        sortSpecs.SpecsDirty = false;
                     }
+
+                    this.DrawClippedRows(groupKvp.Value, context, ref refreshRequested);
+                    ImGui.EndTable();
                 }
             }
         }
         ImGui.EndChild();
 
-        // Safely apply filters after the ImGui table rendering is complete to avoid InvalidOperationException
         if (refreshRequested) presenter.ApplyFilters();
+    }
+
+    private void DrawClippedRows(IReadOnlyList<EnrichedEmote> emotes, EmoteContext context, ref bool refreshRequested) {
+        var clipper = new ImGuiListClipper();
+        clipper.Begin(emotes.Count);
+
+        while (clipper.Step()) {
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
+                this.DrawEmoteRow(emotes[row], context, ref refreshRequested);
+        }
+    }
+
+    private void DrawEmoteRow(EnrichedEmote emote, EmoteContext context, ref bool refreshRequested) {
+        ImGui.TableNextRow();
+
+        var isSelected = this.selectionState.SelectedEmote?.Id == emote.Id;
+        var hasCustomColor = false;
+
+        if (!emote.IsUnlocked) {
+            ImGui.PushStyleColor(ImGuiCol.Text, 0xFF808080);
+            hasCustomColor = true;
+        }
+        else if (emote.IsModded) {
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.2f, 0.8f, 0.2f, 1.0f));
+            hasCustomColor = true;
+        }
+
+        ImGui.TableNextColumn();
+        bool rowClicked = ImGui.Selectable($"##select_{emote.Id}", isSelected, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, 24));
+        bool rowDoubleClicked = ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left);
+
+        if (rowClicked) {
+            if (rowDoubleClicked) this.selectionState.SelectedEmote = emote;
+            else this.selectionState.SelectedEmote = isSelected ? null : emote;
+        }
+
+        if (rowDoubleClicked && emote.IsUnlocked)
+            this.executionService.ExecuteEmote(emote.Id);
+
+        if (this.contextMenuComponent.Draw(emote, context)) refreshRequested = true;
+
+        ImGui.SameLine();
+        this.DrawIconPreview(emote, 24f);
+
+        ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
+        if (emote.IsModded) ImGui.Text($"★ {emote.Name}");
+        else ImGui.TextUnformatted(emote.Name);
+
+        ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
+        bool showEnglishAlias = this.clientState.ClientLanguage != ClientLanguage.English &&
+                                !string.IsNullOrEmpty(emote.EnglishCommand) &&
+                                !string.Equals(emote.EnglishCommand, emote.LocalizedCommand, StringComparison.OrdinalIgnoreCase);
+
+        if (showEnglishAlias) ImGui.Text($"{emote.LocalizedCommand} / {emote.EnglishCommand}");
+        else ImGui.TextUnformatted(emote.LocalizedCommand);
+
+        ImGui.TableNextColumn();
+        if (emote.IsUnlocked) {
+            ImGui.PushFont(UiBuilder.IconFont);
+            if (ImGui.Button($"{FontAwesomeIcon.Play.ToIconString()}##{emote.Id}", new Vector2(-1, 24)))
+                this.executionService.ExecuteEmote(emote.Id);
+            ImGui.PopFont();
+
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("browser_ctx_execute"));
+        }
+
+        if (hasCustomColor) ImGui.PopStyleColor();
     }
 
     private void DrawIconPreview(EnrichedEmote emote, float size) {
@@ -149,9 +168,7 @@ public class EmoteListComponent {
                     drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize(), indicatorPos, 0xFF40DD40, indicatorText);
                 }
             }
-            else {
-                ImGui.Dummy(new Vector2(size, size));
-            }
+            else ImGui.Dummy(new Vector2(size, size));
         }
         catch (Exception) {
             ImGui.Dummy(new Vector2(size, size));

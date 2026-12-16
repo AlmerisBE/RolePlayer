@@ -10,9 +10,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-public class MacroCompiler : IMacroCompiler {
+public partial class MacroCompiler : IMacroCompiler {
     private IEnumerable<IInstructionParser> parsers;
     private INativeExecutionService nativeExecution;
+
+    [GeneratedRegex(@"<wait\.\s*([0-9\.]+)\s*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex InlineWaitRegex();
 
     public MacroCompiler(IEnumerable<IInstructionParser> parsers, INativeExecutionService nativeExecution) {
         this.parsers = parsers;
@@ -41,10 +44,9 @@ public class MacroCompiler : IMacroCompiler {
             bool handled = false;
 
             foreach (var parser in this.parsers) {
-                if (parser.TryParse(line, out instruction, out parserError)) {
-                    handled = true;
-                    break;
-                }
+                if (!parser.TryParse(line, out instruction, out parserError)) continue;
+                handled = true;
+                break;
             }
 
             if (handled && !string.IsNullOrEmpty(parserError)) {
@@ -53,13 +55,13 @@ public class MacroCompiler : IMacroCompiler {
             }
 
             if (!handled) {
-                var waitMatch = Regex.Match(line, @"<wait\.\s*([0-9\.]+)\s*>", RegexOptions.IgnoreCase);
+                var waitMatch = InlineWaitRegex().Match(line);
 
                 if (waitMatch.Success) {
                     string cleanLine = line.Replace(waitMatch.Value, string.Empty).Trim();
 
                     if (!string.IsNullOrWhiteSpace(cleanLine)) instructions.Add(new NativeCommandInstruction(cleanLine, this.nativeExecution));
-                    if (float.TryParse(waitMatch.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out float delay)) instructions.Add(new WaitInstruction(delay));
+                    if (float.TryParse(waitMatch.Groups[1].ValueSpan, NumberStyles.Any, CultureInfo.InvariantCulture, out float delay)) instructions.Add(new WaitInstruction(delay));
                 }
                 else {
                     instructions.Add(new NativeCommandInstruction(line, this.nativeExecution));

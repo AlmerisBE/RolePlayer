@@ -54,12 +54,11 @@ public class MacroListComponent {
         var macros = this.macroService.GetMacros().ToList();
         if (macros.Count == 0) return;
 
-        var query = this.searchComponent.Query.Trim().ToLowerInvariant();
+        var query = this.searchComponent.Query.Trim();
         var filteredMacros = macros.Where(m => {
-            var tags = this.tagService.GetTagsForMacro(m.Id);
-            return string.IsNullOrEmpty(query) ||
-                   m.Name.ToLowerInvariant().Contains(query) ||
-                   tags.Any(t => t.ToLowerInvariant().Contains(query));
+            if (string.IsNullOrEmpty(query)) return true;
+            if (m.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
+            return this.tagService.GetTagsForMacro(m.Id).Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase));
         }).ToList();
 
         var groupedMacros = filteredMacros

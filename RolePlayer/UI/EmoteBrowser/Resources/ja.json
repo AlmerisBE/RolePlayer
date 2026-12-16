@@ -54,5 +54,8 @@
   "src_item": "アイテム: {0}",
   "src_default": "初期エモート",
   "src_unknown": "取得元不明",
-  "browser_filter_hide_no_command": "コマンドなしのエモートを隠す"
+  "browser_filter_hide_no_command": "コマンドなしのエモートを隠す",
+  "browser_unknown": "不明",
+  "browser_details_no_command": "コマンドなし",
+  "browser_selected_count": "{0} 件選択中"
 }

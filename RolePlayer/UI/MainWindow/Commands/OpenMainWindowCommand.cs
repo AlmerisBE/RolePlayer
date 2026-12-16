@@ -7,7 +7,7 @@ public class OpenMainWindowCommand : ICommand {
     private IMainWindow mainWindow;
 
     public string CommandTrigger => "emotes";
-    public string Description => "Ouvre le navigateur d'emotes de RolePlayer.";
+    public string Description => "Opens the RolePlayer emote browser.";
 
     public OpenMainWindowCommand(IMainWindow mainWindow) {
         this.mainWindow = mainWindow;

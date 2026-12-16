@@ -13,6 +13,8 @@ public class LuminaUnlockSourceProvider : IUnlockSourceProvider {
     private ILocalizationService localization;
     private Dictionary<uint, string> unlockCache;
 
+    public event System.Action? SourcesUpdated { add { } remove { } }
+
     public LuminaUnlockSourceProvider(IDataManager dataManager, ILocalizationService localization) {
         this.dataManager = dataManager;
         this.localization = localization;
@@ -30,9 +32,8 @@ public class LuminaUnlockSourceProvider : IUnlockSourceProvider {
         if (emoteSheet == null || itemSheet == null) return;
 
         var unlockLinkToEmote = new Dictionary<uint, uint>();
-        foreach (var emote in emoteSheet) {
+        foreach (var emote in emoteSheet)
             if (emote.UnlockLink != 0) unlockLinkToEmote[emote.UnlockLink] = emote.RowId;
-        }
 
         var itemToEmote = new Dictionary<uint, uint>();
 
@@ -73,13 +74,10 @@ public class LuminaUnlockSourceProvider : IUnlockSourceProvider {
                     if (emoteId != 0 && unlockLinkToEmote.ContainsValue(emoteId)) this.unlockCache[emoteId] = this.localization.Translate("src_quest", questName);
                 }
 
-                if (itemRewardProp != null) {
-                    var itemRewards = itemRewardProp.GetValue(quest) as IEnumerable;
-                    if (itemRewards != null) {
-                        foreach (var reward in itemRewards) {
-                            var itemId = this.ExtractId(reward);
-                            if (itemId != 0 && itemToEmote.TryGetValue(itemId, out var emoteId)) this.unlockCache[emoteId] = this.localization.Translate("src_quest", questName);
-                        }
+                if (itemRewardProp != null && itemRewardProp.GetValue(quest) is IEnumerable itemRewards) {
+                    foreach (var reward in itemRewards) {
+                        var itemId = this.ExtractId(reward);
+                        if (itemId != 0 && itemToEmote.TryGetValue(itemId, out var emoteId)) this.unlockCache[emoteId] = this.localization.Translate("src_quest", questName);
                     }
                 }
             }

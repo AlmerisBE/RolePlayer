@@ -71,5 +71,6 @@
   "channel_party": "Party",
   "channel_alliance": "Alliance",
   "channel_freecompany": "FC",
-  "channel_custom": "カスタム"
+  "channel_custom": "カスタム",
+  "host_timer_display": "タイマー: {0}"
 }
