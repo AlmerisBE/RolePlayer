@@ -4,7 +4,7 @@ using RolePlayer.Core.GameEngine.Models;
 using System;
 using System.Collections.Generic;
 
-public interface IGameEngine {
+public interface IGameEngine : IDisposable {
     string EngineType { get; }
     bool IsRunning { get; }
     IReadOnlyList<string> Participants { get; }

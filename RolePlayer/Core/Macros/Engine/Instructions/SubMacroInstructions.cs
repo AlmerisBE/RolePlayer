@@ -1,33 +1,37 @@
 ﻿namespace RolePlayer.Core.Macros.Engine.Instructions;
 
-using Microsoft.Extensions.DependencyInjection;
-using RolePlayer.Core.Macros.Contracts;
 using RolePlayer.Core.Macros.Engine.Contracts;
 using RolePlayer.Core.Macros.Engine.Models;
-using System;
 
 public class CallMacroInstruction : IMacroInstruction {
     private int commandId;
-    private IServiceProvider serviceProvider;
 
-    public CallMacroInstruction(int commandId, IServiceProvider serviceProvider) {
+    public CallMacroInstruction(int commandId) {
         this.commandId = commandId;
-        this.serviceProvider = serviceProvider;
     }
 
     public void Execute(MacroExecutionContext context) {
-        var macroService = this.serviceProvider.GetRequiredService<IMacroManagementService>();
-        var compiler = this.serviceProvider.GetRequiredService<IMacroCompiler>();
+        if (context.CallStack.Count >= MacroExecutionContext.MaxCallDepth) {
+            context.LastErrorMessage = $"Maximum macro call depth ({MacroExecutionContext.MaxCallDepth}) exceeded.";
+            context.State = MacroExecutionState.Error;
+            return;
+        }
 
-        var macro = macroService.GetMacroByCommandId(this.commandId);
+        if (context.SubMacroResolver == null) {
+            context.LastErrorMessage = "Sub-macro resolver is not configured.";
+            context.State = MacroExecutionState.Error;
+            return;
+        }
 
-        if (macro != null) {
-            if (compiler.TryCompile(macro, out var frame, out string error) && frame != null) {
-                context.CallStack.Push(frame);
-            }
-            else {
-                context.State = MacroExecutionState.Error;
-            }
+        var resolved = context.SubMacroResolver(this.commandId);
+        if (!resolved.Found) return;
+
+        if (resolved.Frame != null) {
+            context.CallStack.Push(resolved.Frame);
+        }
+        else {
+            context.LastErrorMessage = resolved.Error;
+            context.State = MacroExecutionState.Error;
         }
     }
 }

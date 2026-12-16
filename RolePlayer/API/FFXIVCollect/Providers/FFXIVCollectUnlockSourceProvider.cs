@@ -3,7 +3,6 @@
 using Dalamud.Game;
 using Dalamud.Plugin.Services;
 using RolePlayer.API.FFXIVCollect.Models;
-using RolePlayer.API.GameData.Providers;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.Core.Logging.Contracts;
 using System;
@@ -11,24 +10,35 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposable {
-    private LuminaUnlockSourceProvider fallbackProvider;
+    private IUnlockSourceProvider fallbackProvider;
     private IClientState clientState;
     private ILoggerService logger;
     private HttpClient httpClient;
+    private bool ownsHttpClient;
+    private CancellationTokenSource cts = new();
 
-    private ConcurrentDictionary<uint, string> externalCache;
-    private bool isReady;
+    private ConcurrentDictionary<uint, string> externalCache = new();
+    private volatile bool isReady;
     private Task initializationTask;
 
-    public FFXIVCollectUnlockSourceProvider(LuminaUnlockSourceProvider fallbackProvider, IClientState clientState, ILoggerService logger) {
+    public Task InitializationTask => this.initializationTask;
+    public event Action? SourcesUpdated;
+
+    public FFXIVCollectUnlockSourceProvider(
+        IUnlockSourceProvider fallbackProvider,
+        IClientState clientState,
+        ILoggerService logger,
+        HttpClient? httpClient = null) {
+
         this.fallbackProvider = fallbackProvider;
         this.clientState = clientState;
         this.logger = logger;
-        this.httpClient = new HttpClient();
-        this.externalCache = new ConcurrentDictionary<uint, string>();
+        this.ownsHttpClient = httpClient == null;
+        this.httpClient = httpClient ?? new HttpClient();
         this.isReady = false;
 
         string langCode = this.clientState.ClientLanguage switch {
@@ -38,18 +48,19 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
             _ => "en"
         };
 
-        this.initializationTask = Task.Run(() => this.FetchExternalDataAsync(langCode));
+        var token = this.cts.Token;
+        this.initializationTask = Task.Run(() => this.FetchExternalDataAsync(langCode, token), token);
     }
 
-    private async Task FetchExternalDataAsync(string language) {
+    private async Task FetchExternalDataAsync(string language, CancellationToken cancellationToken) {
         try {
-            var response = await this.httpClient.GetAsync($"https://ffxivcollect.com/api/emotes?language={language}");
+            var response = await this.httpClient.GetAsync($"https://ffxivcollect.com/api/emotes?language={language}", cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
             var data = JsonSerializer.Deserialize<FFXIVCollectResponse>(json);
 
-            if (data?.Results == null) return;
+            if (data?.Results == null || cancellationToken.IsCancellationRequested) return;
 
             foreach (var emote in data.Results) {
                 if (emote.Sources == null || emote.Sources.Count == 0) continue;
@@ -58,8 +69,14 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
                 if (!string.IsNullOrEmpty(sourcesText)) this.externalCache[emote.Id] = sourcesText;
             }
 
+            if (cancellationToken.IsCancellationRequested) return;
+
             this.isReady = true;
             this.logger.Info($"Successfully cached localized emote sources from FFXIV Collect API ({language}).");
+            this.SourcesUpdated?.Invoke();
+        }
+        catch (OperationCanceledException) {
+            // Expected during plugin disposal
         }
         catch (Exception ex) {
             this.logger.Error(ex, "Failed to retrieve emote sources from FFXIV Collect API. Falling back to Lumina data entirely.");
@@ -73,6 +90,8 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
     }
 
     public void Dispose() {
-        this.httpClient.Dispose();
+        this.cts.Cancel();
+        this.cts.Dispose();
+        if (this.ownsHttpClient) this.httpClient.Dispose();
     }
 }

@@ -5,10 +5,9 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using RolePlayer.Core.Emotes.Contracts;
-using RolePlayer.UI.EmoteBrowser.Contracts;
 using System;
 
-public class PlayerStateProvider : IPlayerStateProvider, IPlayerUnlockState {
+public class PlayerStateProvider : IPlayerStateProvider, IDisposable {
     private IObjectTable objectTable;
     private IFramework framework;
     private ICondition condition;
@@ -31,50 +30,36 @@ public class PlayerStateProvider : IPlayerStateProvider, IPlayerUnlockState {
         bool isLoading = this.condition[ConditionFlag.BetweenAreas] || this.condition[ConditionFlag.BetweenAreas51];
         this.isPlayerValid = this.objectTable.LocalPlayer != null && !isLoading;
 
-        if (this.isPlayerValid && !this.wasPlayerValid) {
-            this.PlayerStateValid?.Invoke();
-        }
+        if (this.isPlayerValid && !this.wasPlayerValid) this.PlayerStateValid?.Invoke();
 
         this.wasPlayerValid = this.isPlayerValid;
     }
 
     public unsafe bool IsEmoteUnlocked(uint emoteId) {
-        if (!this.isPlayerValid) {
-            return false;
-        }
+        if (!this.isPlayerValid) return false;
 
         var uiState = UIState.Instance();
-        if (uiState == null) {
-            return false;
-        }
+        if (uiState == null) return false;
 
         return uiState->IsEmoteUnlocked((ushort)emoteId);
     }
 
     public unsafe bool IsEmoteActive(uint emoteId) {
         var localPlayer = this.objectTable.LocalPlayer;
-        if (localPlayer == null) {
-            return false;
-        }
+        if (localPlayer == null) return false;
 
         var character = (Character*)localPlayer.Address;
-        if (character == null) {
-            return false;
-        }
+        if (character == null) return false;
 
         return character->EmoteController.EmoteId == emoteId;
     }
 
     public unsafe uint GetActiveEmoteId() {
         var localPlayer = this.objectTable.LocalPlayer;
-        if (localPlayer == null) {
-            return 0;
-        }
+        if (localPlayer == null) return 0;
 
         var character = (Character*)localPlayer.Address;
-        if (character == null) {
-            return 0;
-        }
+        if (character == null) return 0;
 
         return character->EmoteController.EmoteId;
     }

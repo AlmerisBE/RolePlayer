@@ -76,14 +76,8 @@ public class ChatWatcher : IGameEventWatcher {
 
         var sb = new StringBuilder();
         foreach (var payload in seString.Payloads) {
-            if (payload is TextPayload tp) {
-                sb.Append(tp.Text);
-            }
-            else if (payload is IconPayload) {
-                // By converting any IconPayload to '@', we guarantee the cross-world separator is preserved 
-                // before passing the string to the PlayerNameNormalizer.
-                sb.Append('@');
-            }
+            if (payload is TextPayload tp) sb.Append(tp.Text);
+            else if (payload is IconPayload) sb.Append('@');
         }
 
         return sb.ToString();
@@ -101,9 +95,8 @@ public class ChatWatcher : IGameEventWatcher {
             return lowerText.Contains("you roll") || lowerText.Contains("obtenez") || lowerText.Contains("würfelst");
         }
 
-        foreach (var regex in this.dynamicDicePatterns) {
+        foreach (var regex in this.dynamicDicePatterns)
             if (regex.IsMatch(messageText)) return true;
-        }
 
         return false;
     }
@@ -122,10 +115,7 @@ public class ChatWatcher : IGameEventWatcher {
         string messageText = message.Message.TextValue;
         string textLower = messageText.ToLowerInvariant();
 
-        // System message self-filtering block
         if (this.systemMessageTracker.IsSystemMessage(messageText)) return;
-
-        if (messageText.TrimStart().StartsWith("[")) return;
 
         bool isDiceRollLogKind = false;
 
@@ -174,7 +164,6 @@ public class ChatWatcher : IGameEventWatcher {
             }
 
             if (string.IsNullOrEmpty(sender) || !this.participants.Contains(sender)) {
-                // Reconstruct message text to include @ for icons, ensuring cross-world names can be matched against the participants list.
                 string normalizedMessageText = this.ExtractTextWithCrossWorld(message.Message);
 
                 foreach (var p in this.participants) {
@@ -185,11 +174,8 @@ public class ChatWatcher : IGameEventWatcher {
                 }
             }
 
-            if (string.IsNullOrEmpty(sender) && this.IsLocalPlayerRoll(textLower)) {
-                if (this.objectTable.LocalPlayer != null) {
-                    sender = this.nameNormalizer.Normalize(this.objectTable.LocalPlayer.Name.TextValue);
-                }
-            }
+            if (string.IsNullOrEmpty(sender) && this.IsLocalPlayerRoll(textLower) && this.objectTable.LocalPlayer != null)
+                sender = this.nameNormalizer.Normalize(this.objectTable.LocalPlayer.Name.TextValue);
 
             if (!string.IsNullOrEmpty(sender)) {
                 this.logger.Info($"[ChatWatcher] Firing DiceRollGameEvent -> Sender: {sender}, Roll: {roll}, MaxRoll: {maxRoll}");

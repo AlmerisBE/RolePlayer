@@ -5,6 +5,7 @@ using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Configuration.Models;
 using RolePlayer.Core.MetaData.Models;
 using RolePlayer.Core.MetaData.Services;
+using System;
 using System.Linq;
 using Xunit;
 
@@ -46,36 +47,51 @@ public class GroupManagementServiceTests {
     }
 
     [Fact]
-    public void AssignEmoteToGroup_UpdatesEmoteToGroupMapAndSaves() {
+    public void UpdateGroup_PropagatesRenameAcrossMapsFiltersAndHotbars() {
         var mockContextService = Substitute.For<IContextManagementService>();
         var mockConfigService = Substitute.For<IConfigurationService>();
         var context = new EmoteContext();
+        var macroId = Guid.NewGuid();
+
+        context.EmoteGroups.Add(new EmoteGroup { Name = "OldGroup" });
+        context.EmoteToGroupMap[42] = "OldGroup";
+        context.MacroToGroupMap[macroId] = "OldGroup";
+        context.SelectedGroups.Add("OldGroup");
+
+        var hotbar = new HotbarConfig();
+        hotbar.SelectedGroups.Add("OldGroup");
+        context.Hotbars.Add(hotbar);
 
         mockContextService.GetCurrentContext().Returns(context);
 
         var service = new GroupManagementService(mockContextService, mockConfigService);
+        service.UpdateGroup("OldGroup", "NewGroup", "Updated");
 
-        service.AssignEmoteToGroup(42, "Favorites");
-
-        Assert.True(context.EmoteToGroupMap.ContainsKey(42));
-        Assert.Equal("Favorites", context.EmoteToGroupMap[42]);
-        mockConfigService.Received(1).Save();
+        Assert.Equal("NewGroup", context.EmoteToGroupMap[42]);
+        Assert.Equal("NewGroup", context.MacroToGroupMap[macroId]);
+        Assert.Contains("NewGroup", context.SelectedGroups);
+        Assert.Contains("NewGroup", hotbar.SelectedGroups);
+        mockContextService.Received(1).NotifyHotbarsChanged();
     }
 
     [Fact]
-    public void DeleteGroup_RemovesGroupFromContextAndSaves() {
+    public void DeleteGroup_RemovesGroupAndCleansAllAssignments() {
         var mockContextService = Substitute.For<IContextManagementService>();
         var mockConfigService = Substitute.For<IConfigurationService>();
         var context = new EmoteContext();
+
         context.EmoteGroups.Add(new EmoteGroup { Name = "Favorites" });
+        context.EmoteToGroupMap[42] = "Favorites";
+        context.SelectedGroups.Add("Favorites");
 
         mockContextService.GetCurrentContext().Returns(context);
 
         var service = new GroupManagementService(mockContextService, mockConfigService);
-
         service.DeleteGroup("Favorites");
 
         Assert.Empty(context.EmoteGroups);
+        Assert.Empty(context.EmoteToGroupMap);
+        Assert.Empty(context.SelectedGroups);
         mockConfigService.Received(1).Save();
     }
 }

@@ -45,9 +45,7 @@ public class GameSessionService : IGameSessionService {
         set {
             if (this.activeEngine != null) {
                 this.activeEngine.AllowChatRegistration = value;
-                foreach (var watcher in this.eventWatchers) {
-                    watcher.RestrictToParticipants = !value;
-                }
+                foreach (var watcher in this.eventWatchers) watcher.RestrictToParticipants = !value;
             }
         }
     }
@@ -91,10 +89,8 @@ public class GameSessionService : IGameSessionService {
 
         this.activeEngine.Start();
 
-        // Le moteur est démarré, il a lu sa définition JSON. On synchronise l'état initial.
-        foreach (var watcher in this.eventWatchers) {
-            watcher.RestrictToParticipants = !this.activeEngine.AllowChatRegistration;
-        }
+        // Synchronize initial participant restriction after the engine loads its definition
+        foreach (var watcher in this.eventWatchers) watcher.RestrictToParticipants = !this.activeEngine.AllowChatRegistration;
 
         this.logger.Info($"Started new game session: {config.Game.Name}.");
         this.SessionStateChanged?.Invoke();
@@ -117,6 +113,7 @@ public class GameSessionService : IGameSessionService {
             this.activeEngine.ParticipantsChanged -= this.OnParticipantsChanged;
             this.activeEngine.ErrorReported -= this.OnErrorReported;
             this.activeEngine.Stop();
+            this.activeEngine.Dispose();
             this.activeEngine = null;
         }
 
@@ -142,11 +139,8 @@ public class GameSessionService : IGameSessionService {
     }
 
     private void OnGameEventFired(GameEvent gameEvent) {
-        if (this.CurrentConfig != null && gameEvent is ChatGameEvent chatEvent) {
-            if (!this.CurrentConfig.ListeningChannels.Contains(chatEvent.Channel)) {
-                return;
-            }
-        }
+        if (this.CurrentConfig != null && gameEvent is ChatGameEvent chatEvent)
+            if (!this.CurrentConfig.ListeningChannels.Contains(chatEvent.Channel)) return;
 
         this.activeEngine?.ProcessEvent(gameEvent);
     }
@@ -158,9 +152,7 @@ public class GameSessionService : IGameSessionService {
     }
 
     private void OnParticipantsChanged() {
-        foreach (var watcher in this.eventWatchers) {
-            watcher.SetParticipants(this.Participants);
-        }
+        foreach (var watcher in this.eventWatchers) watcher.SetParticipants(this.Participants);
 
         this.SessionStateChanged?.Invoke();
     }
@@ -175,5 +167,9 @@ public class GameSessionService : IGameSessionService {
 
     public void AdvanceStage() {
         if (this.activeEngine != null) this.activeEngine.AdvanceStage();
+    }
+
+    public void Dispose() {
+        this.StopSession();
     }
 }

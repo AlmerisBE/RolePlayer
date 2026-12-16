@@ -63,11 +63,14 @@ public class StateMachineEngine : IGameEngine {
         this.actionExecutionService = actionExecutionService;
         this.framework = framework;
 
-        this.actionExecutionService.BroadcastRequested += msg => this.BroadcastRequested?.Invoke(msg);
+        this.actionExecutionService.BroadcastRequested += this.OnActionBroadcastRequested;
         this.actionExecutionService.StageAdvanceRequested += this.AdvanceStage;
         this.actionExecutionService.GameStopRequested += this.Stop;
-        this.actionExecutionService.ParticipantsChangedRequested += () => this.ParticipantsChanged?.Invoke();
+        this.actionExecutionService.ParticipantsChangedRequested += this.OnActionParticipantsChanged;
     }
+
+    private void OnActionBroadcastRequested(string msg) => this.BroadcastRequested?.Invoke(msg);
+    private void OnActionParticipantsChanged() => this.ParticipantsChanged?.Invoke();
 
     public void Initialize(GameSessionConfig config) {
         this.config = config;
@@ -79,9 +82,7 @@ public class StateMachineEngine : IGameEngine {
         this.context.Variables.Clear();
         this.context.Participants.Clear();
 
-        foreach (var kvp in this.config.Game.InitialVariables) {
-            this.context.Variables[kvp.Key] = kvp.Value;
-        }
+        foreach (var kvp in this.config.Game.InitialVariables) this.context.Variables[kvp.Key] = kvp.Value;
 
         this.AllowChatRegistration = this.config.Game.AllowChatRegistration;
         this.IsRunning = true;
@@ -117,9 +118,8 @@ public class StateMachineEngine : IGameEngine {
 
         if (triggeredModules.Count > 0) {
             foreach (var module in triggeredModules) {
-                if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context)) {
+                if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context))
                     this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
-                }
             }
             this.EvaluateTransitions("Auto");
         }
@@ -152,9 +152,7 @@ public class StateMachineEngine : IGameEngine {
             return;
         }
 
-        if (!this.EvaluateTransitions("Manual")) {
-            this.ErrorReported?.Invoke("error_transition_conditions_not_met");
-        }
+        if (!this.EvaluateTransitions("Manual")) this.ErrorReported?.Invoke("error_transition_conditions_not_met");
     }
 
     public void ProcessEvent(GameEvent gameEvent) {
@@ -167,14 +165,11 @@ public class StateMachineEngine : IGameEngine {
         foreach (var module in this.currentStage.ActiveModules) {
             if (!this.IsModuleTriggeredByEvent(module, gameEvent)) continue;
 
-            if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context)) {
+            if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context))
                 triggeredModules.Add(module);
-            }
         }
 
-        foreach (var module in triggeredModules) {
-            this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
-        }
+        foreach (var module in triggeredModules) this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
 
         this.EvaluateTransitions("OnEvent");
     }
@@ -182,9 +177,8 @@ public class StateMachineEngine : IGameEngine {
     private string ResolveStringVariables(string input) {
         if (string.IsNullOrWhiteSpace(input)) return input;
         string result = input;
-        foreach (var kvp in this.context.Variables) {
+        foreach (var kvp in this.context.Variables)
             result = result.Replace($"{{Var.{kvp.Key}}}", kvp.Value?.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-        }
         return result;
     }
 
@@ -199,9 +193,7 @@ public class StateMachineEngine : IGameEngine {
         foreach (var mod in timerModules) {
             if (mod.Parameters.TryGetValue("DurationSeconds", out var durStr)) {
                 string resolvedDur = this.ResolveStringVariables(durStr);
-                if (int.TryParse(resolvedDur, out int duration)) {
-                    this.activeTimers[mod] = DateTime.Now.AddSeconds(duration);
-                }
+                if (int.TryParse(resolvedDur, out int duration)) this.activeTimers[mod] = DateTime.Now.AddSeconds(duration);
             }
         }
 
@@ -232,8 +224,16 @@ public class StateMachineEngine : IGameEngine {
 
         if (gameEvent is DiceRollGameEvent && module.ModuleType.Equals("DiceListener", StringComparison.OrdinalIgnoreCase)) return true;
 
-        if (gameEvent is EmoteGameEvent emoteEvent && module.ModuleType.Equals("EmoteListener", StringComparison.OrdinalIgnoreCase)) return true;
+        if (gameEvent is EmoteGameEvent && module.ModuleType.Equals("EmoteListener", StringComparison.OrdinalIgnoreCase)) return true;
 
         return false;
+    }
+
+    public void Dispose() {
+        this.Stop();
+        this.actionExecutionService.BroadcastRequested -= this.OnActionBroadcastRequested;
+        this.actionExecutionService.StageAdvanceRequested -= this.AdvanceStage;
+        this.actionExecutionService.GameStopRequested -= this.Stop;
+        this.actionExecutionService.ParticipantsChangedRequested -= this.OnActionParticipantsChanged;
     }
 }

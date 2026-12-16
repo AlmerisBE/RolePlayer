@@ -30,7 +30,7 @@ public class IfInstruction : IMacroInstruction {
                 var cached = this.ResolveCachedEmote(identifier);
 
                 if (cached != null) {
-                    if (cached.UnlockLink == 0) return true;
+                    if (!cached.IsUnlockable && cached.UnlockLink == 0) return true;
                     return this.playerState.IsEmoteUnlocked(cached.Id);
                 }
 
@@ -58,11 +58,14 @@ public class IfInstruction : IMacroInstruction {
     }
 
     private EnrichedEmote? ResolveCachedEmote(string identifier) {
-        if (uint.TryParse(identifier, out uint numericId)) return this.emoteCache.GetCachedEmotes().FirstOrDefault(e => e.Id == numericId);
+        if (uint.TryParse(identifier, out uint numericId))
+            return this.emoteCache.GetCachedEmotes().FirstOrDefault(e => e.Id == numericId);
 
         string withSlash = identifier.StartsWith("/") ? identifier : $"/{identifier}";
 
-        return this.emoteCache.GetCachedEmotes().FirstOrDefault(e => string.Equals(e.EnglishCommand, withSlash, StringComparison.OrdinalIgnoreCase));
+        return this.emoteCache.GetCachedEmotes().FirstOrDefault(e =>
+            string.Equals(e.EnglishCommand, withSlash, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(e.LocalizedCommand, withSlash, StringComparison.OrdinalIgnoreCase));
     }
 }
 

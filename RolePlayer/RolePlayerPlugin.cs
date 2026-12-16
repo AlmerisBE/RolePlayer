@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.Framework;
 using RolePlayer.UI.Command.Services;
 using RolePlayer.UI.Hotbar.Components;
+using RolePlayer.UI.Input.Contracts;
+using RolePlayer.UI.MainWindow.Windows;
 using RolePlayer.UI.Themes.Contracts;
 
 public sealed class RolePlayerPlugin : IDalamudPlugin {
@@ -16,6 +18,7 @@ public sealed class RolePlayerPlugin : IDalamudPlugin {
     private IDalamudPluginInterface pluginInterface;
     private WindowSystem windowSystem;
     private IThemeManagementService themeService;
+    private IHotkeyService hotkeyService;
 
     public RolePlayerPlugin(
         IDalamudPluginInterface pluginInterface,
@@ -64,16 +67,14 @@ public sealed class RolePlayerPlugin : IDalamudPlugin {
         this.themeService = this.serviceProvider.GetRequiredService<IThemeManagementService>();
 
         var windows = this.serviceProvider.GetServices<Window>();
-        foreach (var window in windows) {
-            this.windowSystem.AddWindow(window);
-        }
+        foreach (var window in windows) this.windowSystem.AddWindow(window);
 
         this.pluginInterface.UiBuilder.Draw += this.OnDraw;
         this.pluginInterface.UiBuilder.OpenConfigUi += this.OnOpenConfigUi;
         this.pluginInterface.UiBuilder.OpenMainUi += this.OnOpenMainUi;
 
-        var hotkeyService = this.serviceProvider.GetRequiredService<RolePlayer.UI.Input.Contracts.IHotkeyService>();
-        hotkeyService.OnHotkeyPressed += this.OnOpenMainUi;
+        this.hotkeyService = this.serviceProvider.GetRequiredService<IHotkeyService>();
+        this.hotkeyService.OnHotkeyPressed += this.OnOpenMainUi;
     }
 
     private void OnDraw() {
@@ -87,16 +88,17 @@ public sealed class RolePlayerPlugin : IDalamudPlugin {
     }
 
     private void OnOpenConfigUi() {
-        var mainWindow = this.serviceProvider.GetService<RolePlayer.UI.MainWindow.Windows.MainWindow>();
+        var mainWindow = this.serviceProvider.GetService<MainWindow>();
         if (mainWindow != null) mainWindow.OpenConfig();
     }
 
     private void OnOpenMainUi() {
-        var mainWindow = this.serviceProvider.GetService<RolePlayer.UI.MainWindow.Windows.MainWindow>();
+        var mainWindow = this.serviceProvider.GetService<MainWindow>();
         if (mainWindow != null) mainWindow.Toggle();
     }
 
     public void Dispose() {
+        this.hotkeyService.OnHotkeyPressed -= this.OnOpenMainUi;
         this.pluginInterface.UiBuilder.Draw -= this.OnDraw;
         this.pluginInterface.UiBuilder.OpenConfigUi -= this.OnOpenConfigUi;
         this.pluginInterface.UiBuilder.OpenMainUi -= this.OnOpenMainUi;

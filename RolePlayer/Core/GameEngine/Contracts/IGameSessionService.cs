@@ -4,7 +4,7 @@ using RolePlayer.Core.GameEngine.Models;
 using System;
 using System.Collections.Generic;
 
-public interface IGameSessionService {
+public interface IGameSessionService : IDisposable {
     event Action? SessionStateChanged;
     event Action<string>? ErrorReported;
 

@@ -23,7 +23,7 @@ public class GameSessionServiceTests {
 
     [Fact]
     public void StartSession_WithValidConfig_StartsEngineAndUpdatesState() {
-        var service = this.CreateService(out var mockEngine);
+        using var service = this.CreateService(out var mockEngine);
         var config = new GameSessionConfig {
             Game = new GameDefinition { Name = "Test Game" },
             ListeningChannels = new HashSet<GameChatChannel> { GameChatChannel.Say }
@@ -38,7 +38,7 @@ public class GameSessionServiceTests {
 
     [Fact]
     public void StartSession_WithMissingChannels_ReturnsFalse() {
-        var service = this.CreateService(out _);
+        using var service = this.CreateService(out _);
         var config = new GameSessionConfig {
             Game = new GameDefinition { Name = "Test Game" }
         };
@@ -50,7 +50,7 @@ public class GameSessionServiceTests {
     }
 
     [Fact]
-    public void StopSession_WhenActive_StopsEngineAndUpdatesState() {
+    public void Dispose_WhenSessionActive_StopsAndDisposesActiveEngine() {
         var service = this.CreateService(out var mockEngine);
         var config = new GameSessionConfig {
             Game = new GameDefinition { Name = "Test Game" },
@@ -58,9 +58,10 @@ public class GameSessionServiceTests {
         };
 
         service.StartSession(config);
-        service.StopSession();
+        service.Dispose();
 
         Assert.Equal(SessionState.Inactive, service.CurrentState);
         mockEngine.Received(1).Stop();
+        mockEngine.Received(1).Dispose();
     }
 }
