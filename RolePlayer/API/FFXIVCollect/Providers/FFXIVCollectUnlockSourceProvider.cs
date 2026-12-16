@@ -28,6 +28,8 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
     public Task InitializationTask => this.initializationTask;
     public event Action? SourcesUpdated;
 
+    private bool isDisposed = false;
+
     public FFXIVCollectUnlockSourceProvider(
         IUnlockSourceProvider fallbackProvider,
         IClientState clientState,
@@ -90,6 +92,9 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
     }
 
     public void Dispose() {
+        if (this.isDisposed) return;
+        this.isDisposed = true;
+
         this.cts.Cancel();
         this.cts.Dispose();
         if (this.ownsHttpClient) this.httpClient.Dispose();

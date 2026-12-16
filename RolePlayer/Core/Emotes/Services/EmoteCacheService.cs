@@ -24,6 +24,7 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
     private Task? currentRefreshTask;
     private int refreshRequested = 0;
     private volatile bool isRefreshing = false;
+    private bool isDisposed = false;
 
     public bool IsReady { get; private set; } = false;
     public Task? CurrentRefreshTask => this.currentRefreshTask;
@@ -107,6 +108,9 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
     }
 
     public void Dispose() {
+        if (this.isDisposed) return;
+        this.isDisposed = true;
+
         this.cts.Cancel();
         this.framework.Update -= this.OnFrameworkUpdate;
         this.modState.ModStateChanged -= this.ForceRefresh;

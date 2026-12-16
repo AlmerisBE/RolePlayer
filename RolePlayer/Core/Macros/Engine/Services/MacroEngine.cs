@@ -133,6 +133,15 @@ public class MacroEngine : IMacroEngine, IDisposable {
             }
         }
 
+        while (this.currentContext.CallStack.Count > 0 &&
+               this.currentContext.CallStack.Peek().ProgramCounter >= this.currentContext.CallStack.Peek().Instructions.Count)
+            this.currentContext.CallStack.Pop();
+
+        if (this.currentContext.CallStack.Count == 0 &&
+            this.currentContext.State == MacroExecutionState.Running &&
+            DateTime.Now >= this.currentContext.ResumeTime)
+            this.currentContext.State = MacroExecutionState.Finished;
+
         if (this.currentContext.State == MacroExecutionState.Finished || this.currentContext.State == MacroExecutionState.Error)
             this.Stop();
     }

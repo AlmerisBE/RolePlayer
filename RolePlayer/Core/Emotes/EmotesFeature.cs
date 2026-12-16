@@ -7,7 +7,6 @@ using RolePlayer.Core.Framework;
 
 public class EmotesFeature : IFeatureModule {
     public void RegisterServices(IServiceCollection services) {
-        services.AddSingleton<EmoteCacheService>();
-        services.AddSingleton<IEmoteCache>(p => p.GetRequiredService<EmoteCacheService>());
+        services.AddSingleton<IEmoteCache, EmoteCacheService>();
     }
 }
