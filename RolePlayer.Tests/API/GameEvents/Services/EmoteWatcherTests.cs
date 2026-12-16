@@ -115,8 +115,10 @@ public class EmoteWatcherTests {
         Assert.Single(firedEvents);
         Assert.Equal("Dou King@Phoenix", firedEvents[0].Sender);
 
-        // Guest leaves the zone while emoting; run 300 ticks to trigger stale entity pruning
-        players.Remove(guestPlayer);
+        // Use ReferenceEquals because IGameObject implements IEquatable<IGameObject>, which returns false on unconfigured mocks
+        players.RemoveAll(p => ReferenceEquals(p, guestPlayer));
+        Assert.Single(players);
+
         for (int i = 0; i < 300; i++)
             framework.Update += Raise.Event<IFramework.OnUpdateDelegate>(framework);
 
