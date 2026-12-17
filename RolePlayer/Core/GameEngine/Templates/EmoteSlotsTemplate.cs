@@ -12,7 +12,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
         return new GameDefinition {
             Name = "Emote Slots 777",
             Author = "Almeris",
-            Description = "Players pull the slot lever by performing emote ID 16 (/wave) after !spin [stake]. Host rolls three /random 7 pulls with a persistent progressive jackpot.",
+            Description = "Players pull the slot lever repeatedly by performing emote ID 16 (/wave), and can change their stake anytime via !bet <amount> or !spin <amount>.",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -50,7 +50,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         new GameActionConfig {
                             ActionType = "BroadcastMessage",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                { "Message", "[Slots 777] Online! Current Progressive Jackpot: {Var.jackpot}g. Type !spin [stake] then perform the lever emote!" }
+                                { "Message", "[Slots 777] Online! Jackpot: {Var.jackpot}g. Pull the lever emote to spin ({Var.default_stake}g), or set your stake with !bet <amount>!" }
                             }
                         }
                     },
@@ -61,43 +61,30 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "waiting_for_player",
                     Name = "Waiting For Lever Pull",
-                    GmDescription = "A player types !spin [amount] and performs the lever emote. Host rolls three /random 7 pulls automatically.",
+                    GmDescription = "Players pull the lever emote repeatedly to spin, or use !bet <amount> / !spin <amount> (!clearbet to reset) between pulls.",
                     ActiveModules = new List<GameModuleConfig> {
+                        BuildStakeCommandModule("!bet"),
+                        BuildStakeCommandModule("!spin"),
                         new GameModuleConfig {
                             ModuleType = "ChatListener",
-                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!spin" } },
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!clearbet" } },
                             ConditionExpressions = new List<string> { "Var.slots_lever_pulled == false" },
                             OnTriggerActions = new List<GameActionConfig> {
                                 new GameActionConfig {
                                     ActionType = "ClearBets",
-                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Scope", "All" } }
-                                },
-                                new GameActionConfig {
-                                    ActionType = "PlaceBet",
-                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                        { "RequireTarget", "false" },
-                                        { "DefaultAmount", "{Var.default_stake}" },
-                                        { "ReplaceExisting", "true" }
-                                    }
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Scope", "CurrentSender" } }
                                 },
                                 new GameActionConfig {
                                     ActionType = "SetVariable",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "TargetVar", "slots_active_player" },
-                                        { "Value", "{Event.Sender}" }
-                                    }
-                                },
-                                new GameActionConfig {
-                                    ActionType = "SetVariable",
-                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                        { "TargetVar", "slots_lever_pulled" },
-                                        { "Value", "false" }
+                                        { "Value", "" }
                                     }
                                 },
                                 new GameActionConfig {
                                     ActionType = "BroadcastMessage",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                        { "Message", "[Slots 777] {Event.Sender} loaded {Bets.Pool}g! Pull the lever emote now!" }
+                                        { "Message", "[Slots 777] {Event.Sender} reset their stake to default ({Var.default_stake}g)." }
                                     }
                                 }
                             }
@@ -106,9 +93,17 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                             ModuleType = "EmoteListener",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "EmoteId", "{Var.lever_emote_id}" } },
                             ConditionExpressions = new List<string> {
-                                "Var.slots_active_player != '' && Var.slots_lever_pulled == false && Event.Sender == Var.slots_active_player"
+                                "Var.slots_lever_pulled == false",
+                                "Var.slots_active_player == '' || Event.Sender == Var.slots_active_player"
                             },
                             OnTriggerActions = new List<GameActionConfig> {
+                                new GameActionConfig {
+                                    ActionType = "SetVariable",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "TargetVar", "slots_active_player" },
+                                        { "Value", "{Event.Sender}" }
+                                    }
+                                },
                                 new GameActionConfig {
                                     ActionType = "SetVariable",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
@@ -134,7 +129,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         new GameModuleConfig {
                             ModuleType = "DiceListener",
                             ConditionExpressions = new List<string> {
-                                "Event.IsHost == true && Event.MaxRoll == 7 && Var.slots_active_player != ''"
+                                "Event.IsHost == true && Event.MaxRoll == 7 && Var.slots_lever_pulled == true && Var.slots_active_player != ''"
                             },
                             OnTriggerActions = new List<GameActionConfig> {
                                 new GameActionConfig {
@@ -144,6 +139,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                         { "ReelCount", "3" },
                                         { "PlayerVar", "{Var.slots_active_player}" },
                                         { "DefaultStake", "{Var.default_stake}" },
+                                        { "KeepStake", "true" },
                                         { "JackpotVar", "jackpot" },
                                         { "JackpotContribution", "{Var.jackpot_contribution}" },
                                         { "JackpotResetValue", "100000" },
@@ -157,6 +153,33 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        };
+    }
+
+    private static GameModuleConfig BuildStakeCommandModule(string command) {
+        return new GameModuleConfig {
+            ModuleType = "ChatListener",
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", command } },
+            ConditionExpressions = new List<string> { "Var.slots_lever_pulled == false" },
+            OnTriggerActions = new List<GameActionConfig> {
+                new GameActionConfig {
+                    ActionType = "PlaceBet",
+                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "RequireTarget", "false" },
+                        { "AllowMultipleTargets", "false" },
+                        { "DefaultAmount", "{Var.default_stake}" },
+                        { "ReplaceExisting", "true" },
+                        { "ConfirmMessage", "[Slots 777] {Event.Sender} stake set to {Bet.Amount}g per spin! Pull the lever emote now!" }
+                    }
+                },
+                new GameActionConfig {
+                    ActionType = "SetVariable",
+                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "TargetVar", "slots_active_player" },
+                        { "Value", "{Event.Sender}" }
                     }
                 }
             }

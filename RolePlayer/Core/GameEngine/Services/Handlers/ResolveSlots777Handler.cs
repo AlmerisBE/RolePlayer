@@ -6,6 +6,7 @@ using RolePlayer.Core.GameEngine.Models;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 public class ResolveSlots777Handler : IGameActionHandler {
     private static readonly string[] DefaultSymbols = {
@@ -50,11 +51,15 @@ public class ResolveSlots777Handler : IGameActionHandler {
         int clampedRoll = Math.Clamp(diceEvent.Roll, 1, reelSize);
         reels.Add(clampedRoll);
 
-        // Wait until all reels have landed before resolving, saving jackpot, or clearing the active player
         if (reels.Count < reelCount) return;
 
         var finalReels = reels.ToArray();
         reels.Clear();
+
+        if (!context.Participants.Contains(playerName, StringComparer.OrdinalIgnoreCase)) {
+            context.Participants.Add(playerName);
+            executionService.RequestParticipantsChange();
+        }
 
         string jackpotVarName = action.Parameters.TryGetValue("JackpotVar", out var rawJpVar)
             ? ExtractVariableKey(rawJpVar)
@@ -136,7 +141,8 @@ public class ResolveSlots777Handler : IGameActionHandler {
             OutcomeLabel = outcomeLabel
         });
 
-        context.ActiveBets.RemoveAll(b => b.PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase));
+        bool keepStake = GetBoolParam(action, "KeepStake", false);
+        if (!keepStake) context.ActiveBets.RemoveAll(b => b.PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase));
         executionService.RequestBetsChange();
 
         string prefix = action.Parameters.TryGetValue("ResultPrefix", out var pfx) && !string.IsNullOrWhiteSpace(pfx)
@@ -270,5 +276,10 @@ public class ResolveSlots777Handler : IGameActionHandler {
             return trimmed.Substring(4).Trim();
 
         return trimmed;
+    }
+
+    private static bool GetBoolParam(GameActionConfig action, string key, bool fallback) {
+        if (!action.Parameters.TryGetValue(key, out var raw)) return fallback;
+        return bool.TryParse(raw, out bool parsed) ? parsed : fallback;
     }
 }
