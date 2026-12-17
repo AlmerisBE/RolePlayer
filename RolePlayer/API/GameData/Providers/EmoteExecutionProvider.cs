@@ -5,6 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using Lumina.Excel.Sheets;
 using RolePlayer.API.Interop.Contracts;
 using RolePlayer.Core.Emotes.Contracts;
+using RolePlayer.Core.Emotes.Models;
 using RolePlayer.Core.Logging.Contracts;
 using System;
 using System.Collections.Generic;
@@ -12,7 +13,6 @@ using System.Collections.Generic;
 public class EmoteExecutionProvider : IEmoteExecutionService {
     private const uint EmoteWindowCommandId = 17;
 
-    private readonly HashSet<uint> emotesWithVariations = new() { 50, 52, 53, 174 };
     private Dictionary<uint, DateTime> lastExecutionTime = new();
     private uint lastPersistentEmoteId = 0;
 
@@ -47,22 +47,21 @@ public class EmoteExecutionProvider : IEmoteExecutionService {
             return;
         }
 
-        if (this.emotesWithVariations.Contains(emoteId)) {
+        if (EmoteVariationRegistry.HasVariations(emoteId)) {
             uint activeId = this.playerStateProvider.GetActiveEmoteId();
             bool isTransitioning = this.lastExecutionTime.TryGetValue(emoteId, out var lastTime) && (DateTime.Now - lastTime).TotalSeconds < 2.5;
 
-            if ((activeId != 0 || isTransitioning) && this.lastPersistentEmoteId == emoteId) {
+            if (activeId == emoteId || ((activeId != 0 || isTransitioning) && this.lastPersistentEmoteId == emoteId)) {
                 this.logger.Debug($"Emote {emoteId} variation sequence detected. Injecting /cpose variation command.");
-                this.nativeExecution.Execute("/cpose");
+                this.CyclePose();
+                this.lastPersistentEmoteId = emoteId;
                 this.lastExecutionTime[emoteId] = DateTime.Now;
                 return;
             }
 
             this.lastPersistentEmoteId = emoteId;
         }
-        else {
-            this.lastPersistentEmoteId = 0;
-        }
+        else this.lastPersistentEmoteId = 0;
 
         var textCommandRef = emoteRow.Value.TextCommand;
         if (!textCommandRef.IsValid) return;
@@ -72,6 +71,10 @@ public class EmoteExecutionProvider : IEmoteExecutionService {
 
         this.nativeExecution.Execute($"{command} motion");
         this.lastExecutionTime[emoteId] = DateTime.Now;
+    }
+
+    public void CyclePose() {
+        this.nativeExecution.Execute("/cpose");
     }
 
     public unsafe void OpenNativeEmoteWindow() {
