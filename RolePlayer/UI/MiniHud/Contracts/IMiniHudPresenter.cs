@@ -17,6 +17,7 @@ public interface IMiniHudPresenter {
     void ToggleLock();
     void SetLock(bool locked);
     void SetHideWhenIdle(bool hideWhenIdle);
+    void SetHideDeathRollWhenIdle(bool hideWhenIdle);
     void SetHideInCombat(bool hideInCombat);
     void SetHideInDuty(bool hideInDuty);
     void SetScale(float scale);
@@ -24,4 +25,6 @@ public interface IMiniHudPresenter {
     void SetShowCommand(bool showCommand);
     void SetShowModName(bool showModName);
     void SetShowDuration(bool showDuration);
+    void SetDeathRollDefaultMax(int maxRoll);
+    void SetDeathRollTimeoutMinutes(int minutes);
 }

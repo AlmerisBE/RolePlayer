@@ -5,6 +5,7 @@ using RolePlayer.API.GameData.Commands;
 using RolePlayer.API.GameData.Providers;
 using RolePlayer.API.GameEvents.Contracts;
 using RolePlayer.API.Penumbra.Contracts;
+using RolePlayer.Core.DeathRoll.Contracts;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.Core.Framework;
 using RolePlayer.Core.Macros.Contracts;
@@ -15,6 +16,7 @@ public class GameDataFeature : IFeatureModule {
         services.AddSingleton<IRawEmoteRepository, LuminaEmoteProvider>();
         services.AddSingleton<IEmoteFallbackProvider, LuminaEmoteFallbackProvider>();
         services.AddSingleton<ITargetStateProvider, TargetStateProvider>();
+        services.AddSingleton<IDiceCommandExecutor, DiceCommandExecutor>();
 
         services.AddSingleton<PlayerStateProvider>();
         services.AddSingleton<IPlayerStateProvider>(p => p.GetRequiredService<PlayerStateProvider>());

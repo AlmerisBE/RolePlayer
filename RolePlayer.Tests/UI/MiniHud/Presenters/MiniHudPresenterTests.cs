@@ -71,4 +71,31 @@ public class MiniHudPresenterTests {
 
         configService.Received(4).Save();
     }
+
+    [Fact]
+    public void ShouldRenderWidget_RespectsPerWidgetAutoHideWhenLocked() {
+        var configService = Substitute.For<IConfigurationService>();
+        var visibility = Substitute.For<IMiniHudVisibilityService>();
+        var deathRollWidget = Substitute.For<IHudWidget>();
+
+        var pluginConfig = new PluginConfiguration();
+        pluginConfig.MiniHud.IsVisible = true;
+        pluginConfig.MiniHud.IsLocked = true;
+        pluginConfig.MiniHud.HideWhenIdle = false;
+        configService.GetConfig().Returns(pluginConfig);
+        visibility.ShouldHide(Arg.Any<MiniHudConfig>()).Returns(false);
+
+        deathRollWidget.WidgetId.Returns("death_roll");
+        deathRollWidget.AutoHideWhenIdle.Returns(true);
+        deathRollWidget.HasActiveContent.Returns(false);
+
+        var presenter = new MiniHudPresenter(configService, visibility, new[] { deathRollWidget });
+
+        // Locked + AutoHideWhenIdle + no active roll -> hidden
+        Assert.False(presenter.ShouldRenderWidget(deathRollWidget));
+
+        // Active roll arrives -> rendered immediately
+        deathRollWidget.HasActiveContent.Returns(true);
+        Assert.True(presenter.ShouldRenderWidget(deathRollWidget));
+    }
 }

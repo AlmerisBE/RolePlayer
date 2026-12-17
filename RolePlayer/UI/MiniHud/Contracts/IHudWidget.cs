@@ -5,5 +5,6 @@ public interface IHudWidget {
     string DisplayNameKey { get; }
     int SortOrder { get; }
     bool HasActiveContent { get; }
+    bool AutoHideWhenIdle { get; }
     void Draw(float scale);
 }

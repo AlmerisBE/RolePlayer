@@ -24,5 +24,21 @@
   "minihud_target_emote_label": "Target Emote",
   "minihud_target_header": "Target: {0}",
   "minihud_no_target": "No character targeted",
-  "minihud_tooltip_mimic": "Click to perform this emote"
+  "minihud_tooltip_mimic": "Click to perform this emote",
+  "minihud_widget_deathroll": "Death Roll Quick-Roll",
+  "minihud_dr_title": "Death Roll",
+  "minihud_dr_you": "You",
+  "minihud_dr_unknown": "Player",
+  "minihud_dr_start_btn": "Start (/random {0})",
+  "minihud_dr_roll_btn": "/random {0}",
+  "minihud_dr_new_btn": "New (/random {0})",
+  "minihud_dr_lost": "{0} rolled {1}!",
+  "minihud_dr_tooltip_your_turn": "Click to roll /random {0}",
+  "minihud_dr_tooltip_waiting": "You rolled last. Click to roll /random {0} anyway.",
+  "minihud_dr_tooltip_restart": "Start a new Death Roll (/random {0})",
+  "minihud_dr_tooltip_clear": "Clear current Death Roll",
+  "minihud_config_dr_section": "Death Roll Settings",
+  "minihud_config_dr_hide_idle": "Show Death Roll module only during an active roll",
+  "minihud_config_dr_max": "Starting Max Roll (/random)",
+  "minihud_config_dr_timeout": "Auto-reset after inactivity (min)"
 }

@@ -24,5 +24,21 @@
   "minihud_target_emote_label": "Ziel-Emote",
   "minihud_target_header": "Ziel: {0}",
   "minihud_no_target": "Kein Charakter anvisiert",
-  "minihud_tooltip_mimic": "Klicken, um dieses Emote auszuführen"
+  "minihud_tooltip_mimic": "Klicken, um dieses Emote auszuführen",
+  "minihud_widget_deathroll": "Death-Roll-Schnellwurf",
+  "minihud_dr_title": "Death Roll",
+  "minihud_dr_you": "Du",
+  "minihud_dr_unknown": "Spieler",
+  "minihud_dr_start_btn": "Start (/random {0})",
+  "minihud_dr_roll_btn": "/random {0}",
+  "minihud_dr_new_btn": "Neu (/random {0})",
+  "minihud_dr_lost": "{0} würfelt {1}!",
+  "minihud_dr_tooltip_your_turn": "Klicken für /random {0}",
+  "minihud_dr_tooltip_waiting": "Du hast zuletzt gewürfelt. Klicken, um trotzdem /random {0} zu würfeln.",
+  "minihud_dr_tooltip_restart": "Neuen Death Roll starten (/random {0})",
+  "minihud_dr_tooltip_clear": "Aktuellen Death Roll zurücksetzen",
+  "minihud_config_dr_section": "Death-Roll-Einstellungen",
+  "minihud_config_dr_hide_idle": "Death-Roll-Modul nur während einer aktiven Runde anzeigen",
+  "minihud_config_dr_max": "Start-Maximum (/random)",
+  "minihud_config_dr_timeout": "Auto-Reset nach Inaktivität (Min.)"
 }

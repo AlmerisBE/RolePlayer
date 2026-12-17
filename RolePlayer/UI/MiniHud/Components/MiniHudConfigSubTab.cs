@@ -84,6 +84,27 @@ public class MiniHudConfigSubTab : IConfigSubTab {
         ImGui.Separator();
         ImGui.Spacing();
 
+        ImGui.TextDisabled(this.localization.Translate("minihud_config_dr_section"));
+        ImGui.Spacing();
+
+        bool hideDrIdle = config.HideDeathRollWhenIdle;
+        if (ImGui.Checkbox($"{this.localization.Translate("minihud_config_dr_hide_idle")}##mhDrIdle", ref hideDrIdle))
+            this.presenter.SetHideDeathRollWhenIdle(hideDrIdle);
+
+        int defaultMax = config.DeathRollDefaultMax;
+        ImGui.SetNextItemWidth(120f);
+        if (ImGui.InputInt($"{this.localization.Translate("minihud_config_dr_max")}##mhDrMax", ref defaultMax))
+            this.presenter.SetDeathRollDefaultMax(defaultMax);
+
+        int timeoutMin = config.DeathRollTimeoutMinutes;
+        ImGui.SetNextItemWidth(160f);
+        if (ImGui.SliderInt($"{this.localization.Translate("minihud_config_dr_timeout")}##mhDrTimeout", ref timeoutMin, 1, 30))
+            this.presenter.SetDeathRollTimeoutMinutes(timeoutMin);
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
         ImGui.TextDisabled(this.localization.Translate("minihud_config_widgets"));
         ImGui.Spacing();
 

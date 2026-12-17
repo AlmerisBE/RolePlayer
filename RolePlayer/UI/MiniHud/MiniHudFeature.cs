@@ -22,6 +22,7 @@ public class MiniHudFeature : IFeatureModule {
 
         services.AddSingleton<IHudWidget, ActiveEmoteHudWidget>();
         services.AddSingleton<IHudWidget, TargetEmoteHudWidget>();
+        services.AddSingleton<IHudWidget, DeathRollHudWidget>();
 
         services.AddSingleton<MiniHudPresenter>();
         services.AddSingleton<IMiniHudPresenter>(p => p.GetRequiredService<MiniHudPresenter>());
@@ -29,6 +30,7 @@ public class MiniHudFeature : IFeatureModule {
 
         services.AddSingleton<IConfigSubTab, MiniHudConfigSubTab>();
         services.AddSingleton<ICommand, MiniHudCommand>();
+        services.AddSingleton<ICommand, DeathRollCommand>();
 
         services.AddSingleton<MiniHudWindow>();
         services.AddSingleton<Window>(p => p.GetRequiredService<MiniHudWindow>());

@@ -56,9 +56,12 @@ public class MiniHudPresenter : IMiniHudPresenter, IMiniHudToggle {
         if (!this.IsWidgetEnabled(widget.WidgetId)) return false;
 
         var config = this.Config;
-        if (!config.HideWhenIdle || !config.IsLocked) return true;
+        if (!config.IsLocked) return true;
 
-        return widget.HasActiveContent;
+        if (config.HideWhenIdle || widget.AutoHideWhenIdle)
+            return widget.HasActiveContent;
+
+        return true;
     }
 
     public bool ShouldDisplayHud() {
@@ -91,6 +94,12 @@ public class MiniHudPresenter : IMiniHudPresenter, IMiniHudToggle {
     public void SetHideWhenIdle(bool hideWhenIdle) {
         if (this.Config.HideWhenIdle == hideWhenIdle) return;
         this.Config.HideWhenIdle = hideWhenIdle;
+        this.configService.Save();
+    }
+
+    public void SetHideDeathRollWhenIdle(bool hideWhenIdle) {
+        if (this.Config.HideDeathRollWhenIdle == hideWhenIdle) return;
+        this.Config.HideDeathRollWhenIdle = hideWhenIdle;
         this.configService.Save();
     }
 
@@ -135,6 +144,20 @@ public class MiniHudPresenter : IMiniHudPresenter, IMiniHudToggle {
     public void SetShowDuration(bool showDuration) {
         if (this.Config.ShowDuration == showDuration) return;
         this.Config.ShowDuration = showDuration;
+        this.configService.Save();
+    }
+
+    public void SetDeathRollDefaultMax(int maxRoll) {
+        int clamped = Math.Clamp(maxRoll, 2, 999);
+        if (this.Config.DeathRollDefaultMax == clamped) return;
+        this.Config.DeathRollDefaultMax = clamped;
+        this.configService.Save();
+    }
+
+    public void SetDeathRollTimeoutMinutes(int minutes) {
+        int clamped = Math.Clamp(minutes, 1, 60);
+        if (this.Config.DeathRollTimeoutMinutes == clamped) return;
+        this.Config.DeathRollTimeoutMinutes = clamped;
         this.configService.Save();
     }
 }

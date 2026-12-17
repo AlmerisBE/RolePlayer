@@ -23,6 +23,7 @@ public class TargetEmoteHudWidget : IHudWidget {
     private ILocalizationService localization;
     private Func<DateTime> utcNowProvider;
 
+    public bool AutoHideWhenIdle => false;
     private ulong cachedTargetIdForDuration = 0;
     private uint cachedEmoteIdForDuration = 0;
     private int lastFormattedSeconds = -1;

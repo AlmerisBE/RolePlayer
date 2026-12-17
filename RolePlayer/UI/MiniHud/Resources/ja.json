@@ -24,5 +24,21 @@
   "minihud_target_emote_label": "ターゲットエモート",
   "minihud_target_header": "ターゲット: {0}",
   "minihud_no_target": "ターゲットなし",
-  "minihud_tooltip_mimic": "クリックして同じエモートを実行"
+  "minihud_tooltip_mimic": "クリックして同じエモートを実行",
+  "minihud_widget_deathroll": "デスロール自動ダイス",
+  "minihud_dr_title": "デスロール",
+  "minihud_dr_you": "自分",
+  "minihud_dr_unknown": "プレイヤー",
+  "minihud_dr_start_btn": "開始 (/random {0})",
+  "minihud_dr_roll_btn": "/random {0}",
+  "minihud_dr_new_btn": "新規 (/random {0})",
+  "minihud_dr_lost": "{0} が {1} を出した！",
+  "minihud_dr_tooltip_your_turn": "クリックして /random {0} を実行",
+  "minihud_dr_tooltip_waiting": "直前のダイスは自分です。クリックで /random {0} を再実行します。",
+  "minihud_dr_tooltip_restart": "新しいデスロールを開始 (/random {0})",
+  "minihud_dr_tooltip_clear": "現在のデスロールをクリア",
+  "minihud_config_dr_section": "デスロール設定",
+  "minihud_config_dr_hide_idle": "進行中のダイスがある時のみ表示する",
+  "minihud_config_dr_max": "初期ダイス上限 (/random)",
+  "minihud_config_dr_timeout": "自動リセット時間 (分)"
 }

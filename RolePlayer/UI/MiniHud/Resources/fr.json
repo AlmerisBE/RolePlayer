@@ -24,5 +24,21 @@
   "minihud_target_emote_label": "Emote de la cible",
   "minihud_target_header": "Cible : {0}",
   "minihud_no_target": "Aucun personnage ciblé",
-  "minihud_tooltip_mimic": "Cliquer pour reproduire cette emote"
+  "minihud_tooltip_mimic": "Cliquer pour reproduire cette emote",
+  "minihud_widget_deathroll": "Relance rapide Death Roll",
+  "minihud_dr_title": "Death Roll",
+  "minihud_dr_you": "Vous",
+  "minihud_dr_unknown": "Joueur",
+  "minihud_dr_start_btn": "Lancer (/random {0})",
+  "minihud_dr_roll_btn": "/random {0}",
+  "minihud_dr_new_btn": "Nouveau (/random {0})",
+  "minihud_dr_lost": "{0} a fait {1} !",
+  "minihud_dr_tooltip_your_turn": "Cliquer pour lancer /random {0}",
+  "minihud_dr_tooltip_waiting": "Vous avez lancé en dernier. Cliquer pour relancer /random {0} malgré tout.",
+  "minihud_dr_tooltip_restart": "Démarrer un nouveau Death Roll (/random {0})",
+  "minihud_dr_tooltip_clear": "Effacer le Death Roll en cours",
+  "minihud_config_dr_section": "Paramètres du Death Roll",
+  "minihud_config_dr_hide_idle": "Afficher le module Death Roll uniquement pendant une série active",
+  "minihud_config_dr_max": "Limite initiale (/random)",
+  "minihud_config_dr_timeout": "Réinitialisation auto après inactivité (min)"
 }
