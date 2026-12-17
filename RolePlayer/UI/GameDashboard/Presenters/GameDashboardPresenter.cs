@@ -56,12 +56,24 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
             return this.SelectedGame?.AllowChatRegistration ?? false;
         }
         set {
-            if (this.CurrentState != SessionState.Inactive)
+            if (this.CurrentState != SessionState.Inactive) {
                 this.sessionService.AllowChatRegistration = value;
+            }
             else if (this.SelectedGame != null) {
                 this.SelectedGame.AllowChatRegistration = value;
                 this.SaveGameConfig();
             }
+        }
+    }
+
+    public IReadOnlyList<PlayerBet> ActiveBets => this.sessionService.ActiveBets;
+    public IReadOnlyList<PayoutRecord> LastRoundPayouts => this.sessionService.LastRoundPayouts;
+    public long TotalBetPool {
+        get {
+            long sum = 0L;
+            var bets = this.sessionService.ActiveBets;
+            for (int i = 0; i < bets.Count; i++) sum += bets[i].Amount;
+            return sum;
         }
     }
 
@@ -173,8 +185,9 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
     }
 
     public void SetVariable(string key, object value) {
-        if (this.CurrentState != SessionState.Inactive)
+        if (this.CurrentState != SessionState.Inactive) {
             this.sessionService.SetSessionVariable(key, value);
+        }
         else if (this.SelectedGame != null) {
             this.SelectedGame.InitialVariables[key] = value;
             this.SaveGameConfig();

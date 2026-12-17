@@ -72,5 +72,12 @@
   "channel_alliance": "Alliance",
   "channel_freecompany": "CL",
   "channel_custom": "Personnalisé",
-  "host_timer_display": "Chronomètre : {0}"
+  "host_timer_display": "Chronomètre : {0}",
+  "host_bets_header": "Mises actives (Pot : {0}g)",
+  "host_no_active_bets": "Aucune mise active dans le pot.",
+  "host_bet_target": "Cible",
+  "host_bet_amount": "Mise",
+  "host_last_payouts_header": "Derniers paiements",
+  "host_payout_outcome": "Résultat",
+  "host_payout_amount": "Gain"
 }

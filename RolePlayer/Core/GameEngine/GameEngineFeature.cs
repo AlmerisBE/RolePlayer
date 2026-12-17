@@ -19,6 +19,7 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IDefaultGameTemplate, EmoteSlotsTemplate>();
         services.AddSingleton<IDefaultGameTemplate, CasinoBlackjackTemplate>();
         services.AddSingleton<IDefaultGameTemplate, ChocoboDerbyTemplate>();
+        services.AddSingleton<IDefaultGameTemplate, DicePokerTemplate>();
 
         services.AddSingleton<IGameTemplateProvider, DefaultGameTemplateProvider>();
         services.AddSingleton<ISystemMessageTracker, SystemMessageTracker>();
@@ -57,6 +58,8 @@ public class GameEngineFeature : IFeatureModule {
         services.AddTransient<IGameActionHandler, ResolveCasinoBlackjackHandler>();
         services.AddTransient<IGameActionHandler, InitChocoboDerbyHandler>();
         services.AddTransient<IGameActionHandler, AdvanceChocoboDerbyHandler>();
+
+        services.AddTransient<IGameActionHandler, ResolveDicePokerHandler>();
 
         // Casino & Betting Action Handlers
         services.AddTransient<IGameActionHandler, PlaceBetHandler>();

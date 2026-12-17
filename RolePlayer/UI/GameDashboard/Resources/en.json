@@ -72,5 +72,12 @@
   "channel_alliance": "Alliance",
   "channel_freecompany": "FC",
   "channel_custom": "Custom",
-  "host_timer_display": "Timer: {0}"
+  "host_timer_display": "Timer: {0}",
+  "host_bets_header": "Active Bets (Pot: {0}g)",
+  "host_no_active_bets": "No active bets in the current pot.",
+  "host_bet_target": "Target",
+  "host_bet_amount": "Stake",
+  "host_last_payouts_header": "Last Round Payouts",
+  "host_payout_outcome": "Result",
+  "host_payout_amount": "Payout"
 }

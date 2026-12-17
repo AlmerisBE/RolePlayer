@@ -7,6 +7,7 @@ using RolePlayer.UI.GameDashboard.Components;
 using RolePlayer.UI.GameDashboard.Contracts;
 using RolePlayer.UI.Localization.Contracts;
 using System;
+using System.Globalization;
 using System.Numerics;
 
 public class GameDashboardWindow : Window {
@@ -110,6 +111,7 @@ public class GameDashboardWindow : Window {
 
                         if (isRunning) {
                             this.participantsComponent.Draw();
+                            this.DrawBetsAndPayoutsSection();
                             ImGui.Spacing();
                             ImGui.Separator();
                             ImGui.Spacing();
@@ -131,6 +133,78 @@ public class GameDashboardWindow : Window {
         ImGui.Spacing();
 
         this.footerComponent.Draw();
+    }
+
+    private void DrawBetsAndPayoutsSection() {
+        var activeBets = this.presenter.ActiveBets;
+        var lastPayouts = this.presenter.LastRoundPayouts;
+        bool trackBets = this.presenter.SelectedGame?.Parameters.TryGetValue("TrackBets", out var tb) == true &&
+                         tb.Equals("true", StringComparison.OrdinalIgnoreCase);
+
+        if (!trackBets && activeBets.Count == 0 && lastPayouts.Count == 0) return;
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        ImGui.TextUnformatted(this.localization.Translate("host_bets_header", this.presenter.TotalBetPool.ToString("N0", CultureInfo.InvariantCulture)));
+        ImGui.Spacing();
+
+        if (activeBets.Count == 0) {
+            ImGui.TextDisabled(this.localization.Translate("host_no_active_bets"));
+        }
+        else if (ImGui.BeginTable("ActiveBetsTable", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit)) {
+            ImGui.TableSetupColumn(this.localization.Translate("host_col_player"), ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn(this.localization.Translate("host_bet_target"), ImGuiTableColumnFlags.WidthFixed, 90f);
+            ImGui.TableSetupColumn(this.localization.Translate("host_bet_amount"), ImGuiTableColumnFlags.WidthFixed, 95f);
+            ImGui.TableHeadersRow();
+
+            for (int i = 0; i < activeBets.Count; i++) {
+                var bet = activeBets[i];
+                ImGui.TableNextRow();
+
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(bet.PlayerName);
+
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(bet.TargetOption);
+
+                ImGui.TableNextColumn();
+                ImGui.Text($"{bet.Amount.ToString("N0", CultureInfo.InvariantCulture)}g");
+            }
+
+            ImGui.EndTable();
+        }
+
+        if (lastPayouts.Count > 0) {
+            ImGui.Spacing();
+            ImGui.TextDisabled(this.localization.Translate("host_last_payouts_header"));
+
+            if (ImGui.BeginTable("LastPayoutsTable", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit)) {
+                ImGui.TableSetupColumn(this.localization.Translate("host_col_player"), ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn(this.localization.Translate("host_payout_outcome"), ImGuiTableColumnFlags.WidthFixed, 110f);
+                ImGui.TableSetupColumn(this.localization.Translate("host_payout_amount"), ImGuiTableColumnFlags.WidthFixed, 95f);
+                ImGui.TableHeadersRow();
+
+                for (int i = 0; i < lastPayouts.Count; i++) {
+                    var record = lastPayouts[i];
+                    ImGui.TableNextRow();
+
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(record.PlayerName);
+
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(record.OutcomeLabel);
+
+                    ImGui.TableNextColumn();
+                    string formattedPay = $"{record.TotalPayout.ToString("N0", CultureInfo.InvariantCulture)}g";
+                    if (record.TotalPayout > 0) ImGui.TextColored(new Vector4(0.30f, 0.90f, 0.42f, 1.0f), formattedPay);
+                    else ImGui.TextDisabled(formattedPay);
+                }
+
+                ImGui.EndTable();
+            }
+        }
     }
 
     public void OpenForGame() {
