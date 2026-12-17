@@ -15,6 +15,7 @@ public class GameDataFeature : IFeatureModule {
     public void RegisterServices(IServiceCollection services) {
         services.AddSingleton<IRawEmoteRepository, LuminaEmoteProvider>();
         services.AddSingleton<IEmoteFallbackProvider, LuminaEmoteFallbackProvider>();
+        services.AddSingleton<IIdleEmoteClassifier, LuminaIdleEmoteClassifier>();
         services.AddSingleton<ITargetStateProvider, TargetStateProvider>();
         services.AddSingleton<IDiceCommandExecutor, DiceCommandExecutor>();
 

@@ -54,6 +54,7 @@ public class RolePlayerPluginTests {
             Assert.NotNull(serviceProvider.GetRequiredService<IEmoteStatisticsService>());
             Assert.NotNull(serviceProvider.GetRequiredService<IStatisticsPresenter>());
             Assert.NotNull(serviceProvider.GetRequiredService<IDeathRollService>());
+            Assert.NotNull(serviceProvider.GetRequiredService<IIdleEmoteClassifier>());
 
             var disposeException = Record.Exception(() => serviceProvider.Dispose());
             Assert.Null(disposeException);

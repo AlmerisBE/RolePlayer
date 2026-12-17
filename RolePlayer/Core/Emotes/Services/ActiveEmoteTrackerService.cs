@@ -12,11 +12,13 @@ public class ActiveEmoteTrackerService : IActiveEmoteTracker, IDisposable {
     private IEmoteCache emoteCache;
     private IEmoteFallbackProvider fallbackProvider;
     private IEmoteModState modState;
+    private IIdleEmoteClassifier idleClassifier;
     private IFramework framework;
     private Func<DateTime> utcNowProvider;
 
     private Dictionary<uint, EnrichedEmote> indexedCache = new();
     private Dictionary<uint, EnrichedEmote> fallbackCache = new();
+    private uint lastRawEmoteId = 0;
     private uint lastActiveEmoteId = 0;
     private bool isDisposed = false;
 
@@ -29,14 +31,16 @@ public class ActiveEmoteTrackerService : IActiveEmoteTracker, IDisposable {
         IEmoteCache emoteCache,
         IEmoteFallbackProvider fallbackProvider,
         IEmoteModState modState,
+        IIdleEmoteClassifier idleClassifier,
         IFramework framework)
-        : this(playerState, emoteCache, fallbackProvider, modState, framework, null) { }
+        : this(playerState, emoteCache, fallbackProvider, modState, idleClassifier, framework, null) { }
 
     public ActiveEmoteTrackerService(
         IPlayerStateProvider playerState,
         IEmoteCache emoteCache,
         IEmoteFallbackProvider fallbackProvider,
         IEmoteModState modState,
+        IIdleEmoteClassifier idleClassifier,
         IFramework framework,
         Func<DateTime>? utcNowProvider) {
 
@@ -44,6 +48,7 @@ public class ActiveEmoteTrackerService : IActiveEmoteTracker, IDisposable {
         this.emoteCache = emoteCache;
         this.fallbackProvider = fallbackProvider;
         this.modState = modState;
+        this.idleClassifier = idleClassifier;
         this.framework = framework;
         this.utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
 
@@ -58,6 +63,11 @@ public class ActiveEmoteTrackerService : IActiveEmoteTracker, IDisposable {
         this.fallbackCache.Clear();
 
         if (this.lastActiveEmoteId == 0) return;
+
+        if (this.idleClassifier.IsIdleEmote(this.lastActiveEmoteId)) {
+            this.ClearCurrentEmoteIfActive();
+            return;
+        }
 
         DateTime startedAt = this.CurrentEmote?.StartedAtUtc ?? this.utcNowProvider();
         this.CurrentEmote = this.BuildSnapshot(this.lastActiveEmoteId, startedAt);
@@ -75,20 +85,25 @@ public class ActiveEmoteTrackerService : IActiveEmoteTracker, IDisposable {
 
     private void OnFrameworkUpdate(IFramework fw) {
         if (!this.playerState.IsPlayerValid) {
+            this.lastRawEmoteId = 0;
             this.ClearCurrentEmoteIfActive();
             return;
         }
 
-        uint activeId = this.playerState.GetActiveEmoteId();
-        if (activeId == this.lastActiveEmoteId) return;
+        uint rawActiveId = this.playerState.GetActiveEmoteId();
+        if (rawActiveId == this.lastRawEmoteId) return;
+        this.lastRawEmoteId = rawActiveId;
 
-        if (activeId == 0) {
+        uint effectiveId = (rawActiveId != 0 && !this.idleClassifier.IsIdleEmote(rawActiveId)) ? rawActiveId : 0u;
+        if (effectiveId == this.lastActiveEmoteId) return;
+
+        if (effectiveId == 0) {
             this.ClearCurrentEmoteIfActive();
             return;
         }
 
-        this.lastActiveEmoteId = activeId;
-        this.CurrentEmote = this.BuildSnapshot(activeId, this.utcNowProvider());
+        this.lastActiveEmoteId = effectiveId;
+        this.CurrentEmote = this.BuildSnapshot(effectiveId, this.utcNowProvider());
         this.ActiveEmoteChanged?.Invoke(this.CurrentEmote);
     }
 

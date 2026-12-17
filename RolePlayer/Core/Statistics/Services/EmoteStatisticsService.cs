@@ -19,11 +19,13 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
     private IConfigurationService configService;
     private IEmoteCache emoteCache;
     private IEmoteFallbackProvider fallbackProvider;
+    private IIdleEmoteClassifier idleClassifier;
     private IFramework framework;
     private Func<DateTime> utcNowProvider;
 
     private Dictionary<uint, EnrichedEmote> indexedEmotes = new();
     private Dictionary<uint, EnrichedEmote> fallbackEmotes = new();
+    private CharacterStatistics? lastSanitizedInstance;
 
     private CharacterStatistics? activeStatsTarget;
     private uint activeEmoteId = 0;
@@ -49,14 +51,16 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
         IConfigurationService configService,
         IEmoteCache emoteCache,
         IEmoteFallbackProvider fallbackProvider,
+        IIdleEmoteClassifier idleClassifier,
         IFramework framework)
-        : this(activeEmoteTracker, configService, emoteCache, fallbackProvider, framework, null) { }
+        : this(activeEmoteTracker, configService, emoteCache, fallbackProvider, idleClassifier, framework, null) { }
 
     public EmoteStatisticsService(
         IActiveEmoteTracker activeEmoteTracker,
         IConfigurationService configService,
         IEmoteCache emoteCache,
         IEmoteFallbackProvider fallbackProvider,
+        IIdleEmoteClassifier idleClassifier,
         IFramework framework,
         Func<DateTime>? utcNowProvider) {
 
@@ -64,6 +68,7 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
         this.configService = configService;
         this.emoteCache = emoteCache;
         this.fallbackProvider = fallbackProvider;
+        this.idleClassifier = idleClassifier;
         this.framework = framework;
         this.utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
 
@@ -74,6 +79,8 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
         this.activeEmoteTracker.ActiveEmoteChanged += this.OnActiveEmoteChanged;
         this.framework.Update += this.OnFrameworkUpdate;
 
+        this.GetCurrentStats();
+
         if (this.activeEmoteTracker.CurrentEmote != null)
             this.OnActiveEmoteChanged(this.activeEmoteTracker.CurrentEmote);
     }
@@ -81,6 +88,10 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
     private void OnCacheUpdated() {
         this.RebuildEmoteIndex();
         this.fallbackEmotes.Clear();
+        this.lastSanitizedInstance = null;
+
+        if (this.SanitizeIdleEntries(this.GetCurrentStats()))
+            this.StatisticsChanged?.Invoke();
     }
 
     private void RebuildEmoteIndex() {
@@ -96,14 +107,16 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
         if (this.activeEmoteId != 0)
             this.FinalizeCurrentActivation(this.utcNowProvider());
 
+        this.lastSanitizedInstance = null;
         this.SessionEmoteExecutions = 0;
+        this.GetCurrentStats();
         this.StatisticsChanged?.Invoke();
     }
 
     private void OnActiveEmoteChanged(ActiveEmoteSnapshot? snapshot) {
         DateTime nowUtc = this.utcNowProvider();
 
-        if (snapshot == null) {
+        if (snapshot == null || this.idleClassifier.IsIdleEmote(snapshot.EmoteId)) {
             if (this.activeEmoteId == 0) return;
 
             this.FinalizeCurrentActivation(nowUtc);
@@ -190,8 +203,9 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
                 emoteEntry.TotalDurationSeconds += elapsedSeconds;
 
             if (!string.IsNullOrEmpty(this.activeModName) &&
-                this.activeStatsTarget.Mods.TryGetValue(this.activeModName, out var modEntry))
+                this.activeStatsTarget.Mods.TryGetValue(this.activeModName, out var modEntry)) {
                 modEntry.TotalDurationSeconds += elapsedSeconds;
+            }
         }
 
         this.activeStatsTarget = null;
@@ -219,6 +233,8 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
     }
 
     public int GetEmotePlayCount(uint emoteId) {
+        if (this.idleClassifier.IsIdleEmote(emoteId)) return 0;
+
         var stats = this.GetCurrentStats();
         return stats.Emotes.TryGetValue(emoteId, out var entry) ? entry.PlayCount : 0;
     }
@@ -232,6 +248,8 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
         var list = new List<EmoteUsageSummary>(stats.Emotes.Count);
 
         foreach (var entry in stats.Emotes.Values) {
+            if (this.idleClassifier.IsIdleEmote(entry.EmoteId)) continue;
+
             var metadata = this.ResolveEmoteMetadata(entry.EmoteId);
             double liveExtra = (ReferenceEquals(this.activeStatsTarget, stats) && this.activeEmoteId == entry.EmoteId)
                 ? Math.Max(0.0, (nowUtc - this.activeStartedAtUtc).TotalSeconds)
@@ -338,7 +356,62 @@ public class EmoteStatisticsService : IEmoteStatisticsService, IDisposable {
 
     private CharacterStatistics GetCurrentStats() {
         var profile = this.configService.GetCurrentProfile();
-        return EnsureNormalized(profile);
+        var stats = EnsureNormalized(profile);
+
+        if (!ReferenceEquals(stats, this.lastSanitizedInstance)) {
+            this.lastSanitizedInstance = stats;
+            this.SanitizeIdleEntries(stats);
+        }
+
+        return stats;
+    }
+
+    private bool SanitizeIdleEntries(CharacterStatistics stats) {
+        if (stats.Emotes.Count == 0 && stats.Mods.Count == 0) return false;
+
+        List<uint>? idleKeys = null;
+        foreach (var emoteId in stats.Emotes.Keys) {
+            if (!this.idleClassifier.IsIdleEmote(emoteId)) continue;
+            idleKeys ??= new List<uint>();
+            idleKeys.Add(emoteId);
+        }
+
+        bool changed = false;
+
+        if (idleKeys != null) {
+            foreach (var idleId in idleKeys) stats.Emotes.Remove(idleId);
+            stats.TotalEmotePlays = stats.Emotes.Values.Sum(e => e.PlayCount);
+            changed = true;
+        }
+
+        List<string>? idleOnlyModKeys = null;
+        foreach (var kvp in stats.Mods) {
+            var usedIds = kvp.Value.UsedEmoteIds;
+            if (usedIds == null) continue;
+
+            int removed = usedIds.RemoveWhere(id => this.idleClassifier.IsIdleEmote(id));
+            if (removed > 0) {
+                changed = true;
+                if (usedIds.Count == 0) {
+                    idleOnlyModKeys ??= new List<string>();
+                    idleOnlyModKeys.Add(kvp.Key);
+                }
+                else if (kvp.Value.PlayCount > stats.TotalEmotePlays) {
+                    kvp.Value.PlayCount = stats.TotalEmotePlays;
+                }
+            }
+        }
+
+        if (idleOnlyModKeys != null)
+            foreach (var modKey in idleOnlyModKeys) stats.Mods.Remove(modKey);
+
+        if (changed) {
+            int sumModPlays = stats.Mods.Values.Sum(m => m.PlayCount);
+            stats.TotalModdedPlays = Math.Min(stats.TotalEmotePlays, sumModPlays);
+            this.MarkDirty(this.utcNowProvider());
+        }
+
+        return changed;
     }
 
     private static CharacterStatistics EnsureNormalized(CharacterProfile profile) {

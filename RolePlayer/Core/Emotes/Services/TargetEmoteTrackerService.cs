@@ -12,6 +12,7 @@ public class TargetEmoteTrackerService : ITargetEmoteTracker, IDisposable {
     private ITargetStateProvider targetState;
     private IEmoteCache emoteCache;
     private IEmoteFallbackProvider fallbackProvider;
+    private IIdleEmoteClassifier idleClassifier;
     private IFramework framework;
     private Func<DateTime> utcNowProvider;
 
@@ -19,6 +20,7 @@ public class TargetEmoteTrackerService : ITargetEmoteTracker, IDisposable {
     private Dictionary<uint, EnrichedEmote> fallbackCache = new();
 
     private ulong lastTargetObjectId = 0;
+    private uint lastRawEmoteId = 0;
     private uint lastEmoteId = 0;
     private string cachedTargetName = string.Empty;
     private bool hasActiveTarget = false;
@@ -33,14 +35,16 @@ public class TargetEmoteTrackerService : ITargetEmoteTracker, IDisposable {
         ITargetStateProvider targetState,
         IEmoteCache emoteCache,
         IEmoteFallbackProvider fallbackProvider,
+        IIdleEmoteClassifier idleClassifier,
         IFramework framework)
-        : this(playerState, targetState, emoteCache, fallbackProvider, framework, null) { }
+        : this(playerState, targetState, emoteCache, fallbackProvider, idleClassifier, framework, null) { }
 
     public TargetEmoteTrackerService(
         IPlayerStateProvider playerState,
         ITargetStateProvider targetState,
         IEmoteCache emoteCache,
         IEmoteFallbackProvider fallbackProvider,
+        IIdleEmoteClassifier idleClassifier,
         IFramework framework,
         Func<DateTime>? utcNowProvider) {
 
@@ -48,6 +52,7 @@ public class TargetEmoteTrackerService : ITargetEmoteTracker, IDisposable {
         this.targetState = targetState;
         this.emoteCache = emoteCache;
         this.fallbackProvider = fallbackProvider;
+        this.idleClassifier = idleClassifier;
         this.framework = framework;
         this.utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
 
@@ -62,6 +67,18 @@ public class TargetEmoteTrackerService : ITargetEmoteTracker, IDisposable {
         this.fallbackCache.Clear();
 
         if (!this.hasActiveTarget || this.CurrentTarget == null || this.lastEmoteId == 0) return;
+
+        if (this.idleClassifier.IsIdleEmote(this.lastEmoteId)) {
+            this.lastEmoteId = 0;
+            this.CurrentTarget = this.BuildSnapshot(
+                this.lastTargetObjectId,
+                this.cachedTargetName,
+                this.CurrentTarget.IsPlayer,
+                0,
+                DateTime.MinValue);
+            this.TargetEmoteChanged?.Invoke(this.CurrentTarget);
+            return;
+        }
 
         DateTime startedAt = this.CurrentTarget.StartedAtUtc;
         this.CurrentTarget = this.BuildSnapshot(
@@ -88,24 +105,30 @@ public class TargetEmoteTrackerService : ITargetEmoteTracker, IDisposable {
             return;
         }
 
-        if (this.hasActiveTarget &&
-            raw.TargetObjectId == this.lastTargetObjectId &&
-            raw.ActiveEmoteId == this.lastEmoteId) return;
+        bool isSameTarget = this.hasActiveTarget && raw.TargetObjectId == this.lastTargetObjectId;
+        if (isSameTarget && raw.ActiveEmoteId == this.lastRawEmoteId) return;
 
-        if (!this.hasActiveTarget || raw.TargetObjectId != this.lastTargetObjectId) {
+        this.lastRawEmoteId = raw.ActiveEmoteId;
+        uint effectiveEmoteId = (raw.ActiveEmoteId != 0 && !this.idleClassifier.IsIdleEmote(raw.ActiveEmoteId))
+            ? raw.ActiveEmoteId
+            : 0u;
+
+        if (isSameTarget && effectiveEmoteId == this.lastEmoteId) return;
+
+        if (!isSameTarget) {
             this.lastTargetObjectId = raw.TargetObjectId;
             this.cachedTargetName = this.targetState.ResolveCurrentTargetName();
         }
 
         this.hasActiveTarget = true;
-        this.lastEmoteId = raw.ActiveEmoteId;
+        this.lastEmoteId = effectiveEmoteId;
 
-        DateTime startedAt = raw.ActiveEmoteId != 0 ? this.utcNowProvider() : DateTime.MinValue;
+        DateTime startedAt = effectiveEmoteId != 0 ? this.utcNowProvider() : DateTime.MinValue;
         this.CurrentTarget = this.BuildSnapshot(
             raw.TargetObjectId,
             this.cachedTargetName,
             raw.IsPlayer,
-            raw.ActiveEmoteId,
+            effectiveEmoteId,
             startedAt);
         this.TargetEmoteChanged?.Invoke(this.CurrentTarget);
     }
@@ -115,6 +138,7 @@ public class TargetEmoteTrackerService : ITargetEmoteTracker, IDisposable {
 
         this.hasActiveTarget = false;
         this.lastTargetObjectId = 0;
+        this.lastRawEmoteId = 0;
         this.lastEmoteId = 0;
         this.cachedTargetName = string.Empty;
         this.CurrentTarget = null;
