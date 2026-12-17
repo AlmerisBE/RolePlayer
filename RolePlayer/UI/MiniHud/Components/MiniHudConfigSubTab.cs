@@ -59,10 +59,12 @@ public class MiniHudConfigSubTab : IConfigSubTab {
         ImGui.Spacing();
 
         float scalePercent = config.Scale * 100f;
+        ImGui.SetNextItemWidth(150f);
         if (ImGui.SliderFloat($"{this.localization.Translate("config_hb_scale")}##mhScale", ref scalePercent, 60f, 150f, "%.0f%%"))
             this.presenter.SetScale(scalePercent / 100f);
 
         float opacityPercent = config.BackgroundAlpha * 100f;
+        ImGui.SetNextItemWidth(150f);
         if (ImGui.SliderFloat($"{this.localization.Translate("minihud_config_opacity")}##mhAlpha", ref opacityPercent, 0f, 100f, "%.0f%%"))
             this.presenter.SetBackgroundAlpha(opacityPercent / 100f);
 
@@ -92,12 +94,12 @@ public class MiniHudConfigSubTab : IConfigSubTab {
             this.presenter.SetHideDeathRollWhenIdle(hideDrIdle);
 
         int defaultMax = config.DeathRollDefaultMax;
-        ImGui.SetNextItemWidth(120f);
+        ImGui.SetNextItemWidth(110f);
         if (ImGui.InputInt($"{this.localization.Translate("minihud_config_dr_max")}##mhDrMax", ref defaultMax))
             this.presenter.SetDeathRollDefaultMax(defaultMax);
 
         int timeoutMin = config.DeathRollTimeoutMinutes;
-        ImGui.SetNextItemWidth(160f);
+        ImGui.SetNextItemWidth(110f);
         if (ImGui.SliderInt($"{this.localization.Translate("minihud_config_dr_timeout")}##mhDrTimeout", ref timeoutMin, 1, 30))
             this.presenter.SetDeathRollTimeoutMinutes(timeoutMin);
 
@@ -113,5 +115,7 @@ public class MiniHudConfigSubTab : IConfigSubTab {
             if (ImGui.Checkbox($"{this.localization.Translate(widget.DisplayNameKey)}##mhW_{widget.WidgetId}", ref enabled))
                 this.presenter.SetWidgetEnabled(widget.WidgetId, enabled);
         }
+
+        ImGui.Spacing();
     }
 }
