@@ -147,38 +147,47 @@ public partial class ChatWatcher : IGameEventWatcher {
     private void HandleDiceRoll(IChatMessage message, string messageText) {
         this.logger.Debug($"[ChatWatcher] Handling dice roll string: '{messageText}'");
 
-        if (this.diceParser.TryParse(messageText, out int roll, out int maxRoll)) {
-            string sender = this.nameNormalizer.Normalize(this.ExtractTextWithCrossWorld(message.Sender));
-
-            if (string.IsNullOrEmpty(sender)) {
-                var playerPayload = message.Message.Payloads.OfType<PlayerPayload>().FirstOrDefault();
-                if (playerPayload != null) sender = this.nameNormalizer.Normalize(playerPayload.PlayerName);
-            }
-
-            if (string.IsNullOrEmpty(sender) || !this.participants.Contains(sender)) {
-                string normalizedMessageText = this.ExtractTextWithCrossWorld(message.Message);
-                var matchedParticipant = this.participants.FirstOrDefault(p => normalizedMessageText.Contains(p, StringComparison.OrdinalIgnoreCase));
-                if (matchedParticipant != null) sender = matchedParticipant;
-            }
-
-            if (string.IsNullOrEmpty(sender) && IsLocalPlayerRoll(messageText) && this.objectTable.LocalPlayer != null)
-                sender = this.nameNormalizer.Normalize(this.objectTable.LocalPlayer.Name.TextValue);
-
-            if (!string.IsNullOrEmpty(sender)) {
-                this.logger.Info($"[ChatWatcher] Firing DiceRollGameEvent -> Sender: {sender}, Roll: {roll}, MaxRoll: {maxRoll}");
-                this.EventFired?.Invoke(new DiceRollGameEvent {
-                    Sender = sender,
-                    Roll = roll,
-                    MaxRoll = maxRoll
-                });
-            }
-            else {
-                this.logger.Warning("[ChatWatcher] Failed to resolve a sender for the dice roll.");
-            }
-        }
-        else {
+        if (!this.diceParser.TryParse(messageText, out int roll, out int maxRoll)) {
             this.logger.Warning($"[ChatWatcher] Failed to parse dice roll message: '{messageText}'");
+            return;
         }
+
+        string localName = this.objectTable.LocalPlayer?.Name != null
+            ? this.nameNormalizer.Normalize(this.objectTable.LocalPlayer.Name.TextValue)
+            : string.Empty;
+
+        string sender = this.nameNormalizer.Normalize(this.ExtractTextWithCrossWorld(message.Sender));
+        bool isLocalRollText = IsLocalPlayerRoll(messageText);
+
+        if (string.IsNullOrEmpty(sender)) {
+            var playerPayload = message.Message.Payloads.OfType<PlayerPayload>().FirstOrDefault();
+            if (playerPayload != null) sender = this.nameNormalizer.Normalize(playerPayload.PlayerName);
+        }
+
+        if (string.IsNullOrEmpty(sender) && isLocalRollText && !string.IsNullOrEmpty(localName))
+            sender = localName;
+
+        if (string.IsNullOrEmpty(sender) || (!isLocalRollText && !this.participants.Contains(sender))) {
+            string normalizedMessageText = this.ExtractTextWithCrossWorld(message.Message);
+            var matchedParticipant = this.participants.FirstOrDefault(p => normalizedMessageText.Contains(p, StringComparison.OrdinalIgnoreCase));
+            if (matchedParticipant != null) sender = matchedParticipant;
+        }
+
+        if (string.IsNullOrEmpty(sender)) {
+            this.logger.Warning("[ChatWatcher] Failed to resolve a sender for the dice roll.");
+            return;
+        }
+
+        bool isLocalPlayer = isLocalRollText ||
+                             (!string.IsNullOrEmpty(localName) && sender.Equals(localName, StringComparison.OrdinalIgnoreCase));
+
+        this.logger.Info($"[ChatWatcher] Firing DiceRollGameEvent -> Sender: {sender}, Roll: {roll}, MaxRoll: {maxRoll}, IsHost: {isLocalPlayer}");
+        this.EventFired?.Invoke(new DiceRollGameEvent {
+            Sender = sender,
+            Roll = roll,
+            MaxRoll = maxRoll,
+            IsLocalPlayer = isLocalPlayer
+        });
     }
 
     public void Dispose() {

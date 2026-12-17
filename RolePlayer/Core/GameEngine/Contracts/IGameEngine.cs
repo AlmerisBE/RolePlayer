@@ -8,6 +8,8 @@ public interface IGameEngine : IDisposable {
     string EngineType { get; }
     bool IsRunning { get; }
     IReadOnlyList<string> Participants { get; }
+    IReadOnlyList<PlayerBet> ActiveBets { get; }
+    IReadOnlyList<PayoutRecord> LastRoundPayouts { get; }
     IReadOnlyDictionary<string, object> Variables { get; }
     string CurrentStageName { get; }
     string NextManualStageName { get; }
@@ -16,6 +18,7 @@ public interface IGameEngine : IDisposable {
     event Action<string>? BroadcastRequested;
     event Action? GameFinished;
     event Action? ParticipantsChanged;
+    event Action? BetsChanged;
     event Action? StageChanged;
     event Action<string>? ErrorReported;
 

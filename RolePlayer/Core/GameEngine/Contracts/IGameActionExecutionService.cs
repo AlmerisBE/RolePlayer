@@ -9,6 +9,7 @@ public interface IGameActionExecutionService {
     event Action? StageAdvanceRequested;
     event Action? GameStopRequested;
     event Action? ParticipantsChangedRequested;
+    event Action? BetsChangedRequested;
 
     void ExecuteAll(IEnumerable<GameActionConfig> actions, GameSessionContext context);
     void Execute(GameActionConfig action, GameSessionContext context);
@@ -17,5 +18,6 @@ public interface IGameActionExecutionService {
     void RequestStageAdvance();
     void RequestGameStop();
     void RequestParticipantsChange();
+    void RequestBetsChange();
     string FormatString(string input, GameSessionContext context);
 }

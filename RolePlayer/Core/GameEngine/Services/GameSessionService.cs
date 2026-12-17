@@ -32,9 +32,11 @@ public class GameSessionService : IGameSessionService {
         this.chatBroadcaster = chatBroadcaster;
     }
 
-    public IReadOnlyList<string> Participants => this.activeEngine?.Participants ?? new List<string>();
+    public IReadOnlyList<string> Participants => this.activeEngine?.Participants ?? Array.Empty<string>();
+    public IReadOnlyList<PlayerBet> ActiveBets => this.activeEngine?.ActiveBets ?? Array.Empty<PlayerBet>();
+    public IReadOnlyList<PayoutRecord> LastRoundPayouts => this.activeEngine?.LastRoundPayouts ?? Array.Empty<PayoutRecord>();
     public IReadOnlyDictionary<string, object> SessionVariables => this.activeEngine?.Variables ?? new Dictionary<string, object>();
-    public IReadOnlyList<TimeSpan> RemainingTimers => this.activeEngine?.RemainingTimers ?? new List<TimeSpan>();
+    public IReadOnlyList<TimeSpan> RemainingTimers => this.activeEngine?.RemainingTimers ?? Array.Empty<TimeSpan>();
 
     public string CurrentStageName => this.activeEngine?.CurrentStageName ?? string.Empty;
     public string NextManualStageName => this.activeEngine?.NextManualStageName ?? string.Empty;
@@ -78,6 +80,7 @@ public class GameSessionService : IGameSessionService {
         this.activeEngine.GameFinished += this.OnGameFinished;
         this.activeEngine.BroadcastRequested += this.OnBroadcastRequested;
         this.activeEngine.ParticipantsChanged += this.OnParticipantsChanged;
+        this.activeEngine.BetsChanged += this.OnBetsChanged;
         this.activeEngine.ErrorReported += this.OnErrorReported;
         this.activeEngine.Initialize(config);
 
@@ -89,7 +92,6 @@ public class GameSessionService : IGameSessionService {
 
         this.activeEngine.Start();
 
-        // Synchronize initial participant restriction after the engine loads its definition
         foreach (var watcher in this.eventWatchers) watcher.RestrictToParticipants = !this.activeEngine.AllowChatRegistration;
 
         this.logger.Info($"Started new game session: {config.Game.Name}.");
@@ -111,6 +113,7 @@ public class GameSessionService : IGameSessionService {
             this.activeEngine.GameFinished -= this.OnGameFinished;
             this.activeEngine.BroadcastRequested -= this.OnBroadcastRequested;
             this.activeEngine.ParticipantsChanged -= this.OnParticipantsChanged;
+            this.activeEngine.BetsChanged -= this.OnBetsChanged;
             this.activeEngine.ErrorReported -= this.OnErrorReported;
             this.activeEngine.Stop();
             this.activeEngine.Dispose();
@@ -124,9 +127,8 @@ public class GameSessionService : IGameSessionService {
         this.SessionStateChanged?.Invoke();
     }
 
-    private void OnErrorReported(string errorKey) {
-        this.ErrorReported?.Invoke(errorKey);
-    }
+    private void OnErrorReported(string errorKey) => this.ErrorReported?.Invoke(errorKey);
+    private void OnBetsChanged() => this.SessionStateChanged?.Invoke();
 
     public void SetSessionVariable(string key, object value) {
         if (this.activeEngine != null) this.activeEngine.SetVariable(key, value);
@@ -134,7 +136,6 @@ public class GameSessionService : IGameSessionService {
 
     private void OnBroadcastRequested(string message) {
         if (this.CurrentConfig == null) return;
-
         this.chatBroadcaster.Broadcast(message, this.CurrentConfig.BroadcastChannel);
     }
 
@@ -153,7 +154,6 @@ public class GameSessionService : IGameSessionService {
 
     private void OnParticipantsChanged() {
         foreach (var watcher in this.eventWatchers) watcher.SetParticipants(this.Participants);
-
         this.SessionStateChanged?.Invoke();
     }
 
@@ -169,7 +169,5 @@ public class GameSessionService : IGameSessionService {
         if (this.activeEngine != null) this.activeEngine.AdvanceStage();
     }
 
-    public void Dispose() {
-        this.StopSession();
-    }
+    public void Dispose() => this.StopSession();
 }

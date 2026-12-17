@@ -11,6 +11,8 @@ public interface IGameSessionService : IDisposable {
     SessionState CurrentState { get; }
     GameSessionConfig? CurrentConfig { get; }
     IReadOnlyList<string> Participants { get; }
+    IReadOnlyList<PlayerBet> ActiveBets { get; }
+    IReadOnlyList<PayoutRecord> LastRoundPayouts { get; }
     IReadOnlyDictionary<string, object> SessionVariables { get; }
 
     bool StartSession(GameSessionConfig config);

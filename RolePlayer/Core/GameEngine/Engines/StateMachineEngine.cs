@@ -32,6 +32,8 @@ public class StateMachineEngine : IGameEngine {
     public bool IsRunning { get; private set; }
 
     public IReadOnlyList<string> Participants => this.context.Participants.ToList();
+    public IReadOnlyList<PlayerBet> ActiveBets => this.context.ActiveBets.ToList();
+    public IReadOnlyList<PayoutRecord> LastRoundPayouts => this.context.LastRoundPayouts.ToList();
     public IReadOnlyDictionary<string, object> Variables => this.context.Variables;
     public string CurrentStageName => this.currentStage?.Name ?? "Unknown";
 
@@ -57,6 +59,7 @@ public class StateMachineEngine : IGameEngine {
     public event Action<string>? BroadcastRequested;
     public event Action? GameFinished;
     public event Action? ParticipantsChanged;
+    public event Action? BetsChanged;
     public event Action? StageChanged;
     public event Action<string>? ErrorReported;
 
@@ -69,10 +72,12 @@ public class StateMachineEngine : IGameEngine {
         this.actionExecutionService.StageAdvanceRequested += this.AdvanceStage;
         this.actionExecutionService.GameStopRequested += this.Stop;
         this.actionExecutionService.ParticipantsChangedRequested += this.OnActionParticipantsChanged;
+        this.actionExecutionService.BetsChangedRequested += this.OnActionBetsChanged;
     }
 
     private void OnActionBroadcastRequested(string msg) => this.BroadcastRequested?.Invoke(msg);
     private void OnActionParticipantsChanged() => this.ParticipantsChanged?.Invoke();
+    private void OnActionBetsChanged() => this.BetsChanged?.Invoke();
 
     public void Initialize(GameSessionConfig config) {
         this.config = config;
@@ -83,6 +88,8 @@ public class StateMachineEngine : IGameEngine {
 
         this.context.Variables.Clear();
         this.context.Participants.Clear();
+        this.context.ActiveBets.Clear();
+        this.context.LastRoundPayouts.Clear();
 
         foreach (var kvp in this.config.Game.InitialVariables) this.context.Variables[kvp.Key] = kvp.Value;
 
@@ -118,15 +125,14 @@ public class StateMachineEngine : IGameEngine {
 
         if (this.expiredTimerBuffer.Count == 0) return;
 
-        // Snapshot expired modules only on expiration frame because actions may transition stages and mutate activeTimers
         var triggeredModules = this.expiredTimerBuffer.ToArray();
         this.expiredTimerBuffer.Clear();
 
         foreach (var module in triggeredModules) this.activeTimers.Remove(module);
 
         foreach (var module in triggeredModules) {
-            if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context))
-                this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
+            if (!this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context)) continue;
+            this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
         }
 
         this.EvaluateTransitions("Auto");
@@ -145,7 +151,9 @@ public class StateMachineEngine : IGameEngine {
         var index = this.context.Participants.FindIndex(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (index >= 0) {
             this.context.Participants.RemoveAt(index);
+            bool removedBets = this.context.ActiveBets.RemoveAll(b => b.PlayerName.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
             this.ParticipantsChanged?.Invoke();
+            if (removedBets) this.BetsChanged?.Invoke();
         }
     }
 
@@ -225,13 +233,24 @@ public class StateMachineEngine : IGameEngine {
 
     private bool IsModuleTriggeredByEvent(GameModuleConfig module, GameEvent gameEvent) {
         if (gameEvent is ChatGameEvent chatEvent && module.ModuleType.Equals("ChatListener", StringComparison.OrdinalIgnoreCase)) {
-            if (module.Parameters.TryGetValue("Command", out var cmd)) return chatEvent.Message.Trim().StartsWith(cmd, StringComparison.OrdinalIgnoreCase);
-            return true;
+            if (!module.Parameters.TryGetValue("Command", out var cmd) || string.IsNullOrWhiteSpace(cmd)) return true;
+
+            string trimmedCmd = cmd.Trim();
+            if (!trimmedCmd.Contains(' '))
+                return chatEvent.Command.Equals(trimmedCmd, StringComparison.OrdinalIgnoreCase);
+
+            return chatEvent.Message.Trim().StartsWith(trimmedCmd, StringComparison.OrdinalIgnoreCase);
         }
 
         if (gameEvent is DiceRollGameEvent && module.ModuleType.Equals("DiceListener", StringComparison.OrdinalIgnoreCase)) return true;
 
-        if (gameEvent is EmoteGameEvent && module.ModuleType.Equals("EmoteListener", StringComparison.OrdinalIgnoreCase)) return true;
+        if (gameEvent is EmoteGameEvent emoteEvent && module.ModuleType.Equals("EmoteListener", StringComparison.OrdinalIgnoreCase)) {
+            if (!module.Parameters.TryGetValue("EmoteId", out var rawEmoteId) || string.IsNullOrWhiteSpace(rawEmoteId))
+                return true;
+
+            string resolvedId = this.ResolveStringVariables(rawEmoteId);
+            return uint.TryParse(resolvedId, out uint expectedId) && (expectedId == 0 || emoteEvent.EmoteId == expectedId);
+        }
 
         return false;
     }
@@ -242,5 +261,6 @@ public class StateMachineEngine : IGameEngine {
         this.actionExecutionService.StageAdvanceRequested -= this.AdvanceStage;
         this.actionExecutionService.GameStopRequested -= this.Stop;
         this.actionExecutionService.ParticipantsChangedRequested -= this.OnActionParticipantsChanged;
+        this.actionExecutionService.BetsChangedRequested -= this.OnActionBetsChanged;
     }
 }

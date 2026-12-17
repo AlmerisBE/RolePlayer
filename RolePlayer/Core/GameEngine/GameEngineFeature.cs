@@ -18,6 +18,8 @@ public class GameEngineFeature : IFeatureModule {
 
         services.AddSingleton<IGameTemplateProvider, DefaultGameTemplateProvider>();
         services.AddSingleton<ISystemMessageTracker, SystemMessageTracker>();
+        services.AddSingleton<IBetAmountParser, BetAmountParser>();
+        services.AddSingleton<IGamePersistentStateService, GamePersistentStateService>();
 
         services.AddSingleton<IGameLibraryService, GameLibraryService>();
         services.AddSingleton<IGameSerializerService, GameSerializerService>();
@@ -42,6 +44,14 @@ public class GameEngineFeature : IFeatureModule {
         services.AddTransient<IGameActionHandler, BroadcastMessageHandler>();
         services.AddTransient<IGameActionHandler, AdvanceStageHandler>();
         services.AddTransient<IGameActionHandler, StopGameHandler>();
+
+        // Casino & Betting Action Handlers
+        services.AddTransient<IGameActionHandler, PlaceBetHandler>();
+        services.AddTransient<IGameActionHandler, ClearBetsHandler>();
+        services.AddTransient<IGameActionHandler, RollHostDiceHandler>();
+        services.AddTransient<IGameActionHandler, BroadcastPayoutsHandler>();
+        services.AddTransient<IGameActionHandler, LoadPersistentVariableHandler>();
+        services.AddTransient<IGameActionHandler, SavePersistentVariableHandler>();
 
         services.AddTransient<IGameActionExecutionService, GameActionExecutionService>();
         services.AddTransient<StateMachineEngine>();
