@@ -1,5 +1,6 @@
 ﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
+using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using System;
@@ -18,12 +19,18 @@ public class ResolveSlots777Handler : IGameActionHandler {
     };
 
     private IBetAmountParser amountParser;
+    private IGamePersistentStateService? persistentState;
 
     public string ActionType => "ResolveSlots777";
 
-    public ResolveSlots777Handler(IBetAmountParser amountParser) {
+    [ActivatorUtilitiesConstructor]
+    public ResolveSlots777Handler(IBetAmountParser amountParser, IGamePersistentStateService persistentState) {
         this.amountParser = amountParser;
+        this.persistentState = persistentState;
     }
+
+    public ResolveSlots777Handler(IBetAmountParser amountParser)
+        : this(amountParser, null!) { }
 
     public void Execute(GameActionConfig action, GameSessionContext context, IGameActionExecutionService executionService) {
         if (context.CurrentEvent is not DiceRollGameEvent diceEvent) return;
@@ -43,14 +50,19 @@ public class ResolveSlots777Handler : IGameActionHandler {
         int clampedRoll = Math.Clamp(diceEvent.Roll, 1, reelSize);
         reels.Add(clampedRoll);
 
+        // Wait until all reels have landed before resolving, saving jackpot, or clearing the active player
         if (reels.Count < reelCount) return;
 
         var finalReels = reels.ToArray();
         reels.Clear();
 
+        string jackpotVarName = action.Parameters.TryGetValue("JackpotVar", out var rawJpVar)
+            ? ExtractVariableKey(rawJpVar)
+            : string.Empty;
+
         long stake = this.ResolvePlayerStake(action, context, executionService, playerName);
-        long jackpotPool = this.GetLongParam(action, "JackpotVar", context, executionService, 0L);
-        long contribution = this.GetLongParam(action, "JackpotContribution", context, executionService, 0L);
+        long jackpotPool = ReadVariableLong(context, jackpotVarName, 0L);
+        long contribution = this.ResolveLongValue(action, "JackpotContribution", context, executionService, 0L);
 
         int tripleMultiplier = this.GetIntParam(action, "TripleMultiplier", 10, context, executionService, 1, 1000);
         int pairMultiplier = this.GetIntParam(action, "PairMultiplier", 2, context, executionService, 1, 1000);
@@ -58,8 +70,7 @@ public class ResolveSlots777Handler : IGameActionHandler {
 
         string[] symbols = this.ResolveSymbols(action, context, executionService, reelSize);
         string[] reelLabels = new string[finalReels.Length];
-        for (int i = 0; i < finalReels.Length; i++)
-            reelLabels[i] = symbols[(finalReels[i] - 1) % symbols.Length];
+        for (int i = 0; i < finalReels.Length; i++) reelLabels[i] = symbols[(finalReels[i] - 1) % symbols.Length];
 
         string displayReels = string.Join(" | ", reelLabels);
 
@@ -75,30 +86,42 @@ public class ResolveSlots777Handler : IGameActionHandler {
 
         long totalPayout = 0L;
         string outcomeLabel = "Loss";
-        long updatedJackpot = jackpotPool;
+        long updatedJackpot = jackpotPool + (contribution > 0 ? contribution : 0L);
 
         if (isJackpot) {
             long baseTriple = stake > 0 ? stake * tripleMultiplier : 0L;
             totalPayout = baseTriple + jackpotPool;
-            updatedJackpot = this.GetLongParam(action, "JackpotResetValue", context, executionService, 100_000L);
+            updatedJackpot = this.ResolveLongValue(action, "JackpotResetValue", context, executionService, 100_000L);
             outcomeLabel = "JACKPOT 777";
         }
         else if (allMatch) {
             totalPayout = stake > 0 ? stake * tripleMultiplier : 0L;
-            if (contribution > 0) updatedJackpot += contribution;
             outcomeLabel = $"Triple ({tripleMultiplier}x)";
         }
         else if (hasPair) {
             totalPayout = stake > 0 ? stake * pairMultiplier : 0L;
-            if (contribution > 0) updatedJackpot += contribution;
             outcomeLabel = $"Pair ({pairMultiplier}x)";
         }
-        else if (contribution > 0) {
-            updatedJackpot += contribution;
+
+        if (!string.IsNullOrEmpty(jackpotVarName)) context.Variables[jackpotVarName] = updatedJackpot;
+
+        if (this.persistentState != null &&
+            action.Parameters.TryGetValue("PersistentJackpotKey", out var persistKey) &&
+            !string.IsNullOrWhiteSpace(persistKey)) {
+
+            string resolvedKey = executionService.FormatString(persistKey, context).Trim();
+            if (!string.IsNullOrEmpty(resolvedKey)) this.persistentState.SetValue(resolvedKey, updatedJackpot.ToString(CultureInfo.InvariantCulture));
         }
 
-        if (action.Parameters.TryGetValue("JackpotVar", out var jpVar) && !string.IsNullOrWhiteSpace(jpVar))
-            context.Variables[executionService.FormatString(jpVar, context)] = updatedJackpot;
+        if (action.Parameters.TryGetValue("ClearPlayerVar", out var clearPlayerVar) && !string.IsNullOrWhiteSpace(clearPlayerVar)) {
+            string playerVarKey = ExtractVariableKey(clearPlayerVar);
+            if (!string.IsNullOrEmpty(playerVarKey)) context.Variables[playerVarKey] = string.Empty;
+        }
+
+        if (action.Parameters.TryGetValue("ClearLeverVar", out var clearLeverVar) && !string.IsNullOrWhiteSpace(clearLeverVar)) {
+            string leverVarKey = ExtractVariableKey(clearLeverVar);
+            if (!string.IsNullOrEmpty(leverVarKey)) context.Variables[leverVarKey] = false;
+        }
 
         context.Variables["slots_last_reels"] = displayReels;
         context.Variables["slots_last_player"] = playerName;
@@ -120,15 +143,13 @@ public class ResolveSlots777Handler : IGameActionHandler {
             ? pfx
             : "[Slots 777]";
 
-        if (isJackpot) {
-            executionService.RequestBroadcast($"{prefix} {playerName} pulled [ {displayReels} ] -> JACKPOT! Wins {this.amountParser.Format(totalPayout)}g!");
-        }
-        else if (totalPayout > 0) {
-            executionService.RequestBroadcast($"{prefix} {playerName} pulled [ {displayReels} ] -> {outcomeLabel}! Wins {this.amountParser.Format(totalPayout)}g.");
-        }
-        else {
-            executionService.RequestBroadcast($"{prefix} {playerName} pulled [ {displayReels} ] -> No match. Jackpot is now {this.amountParser.Format(updatedJackpot)}g!");
-        }
+        string broadcast = isJackpot
+            ? $"{prefix} {playerName} pulled [ {displayReels} ] -> JACKPOT! Wins {this.amountParser.Format(totalPayout)}g!"
+            : (totalPayout > 0
+                ? $"{prefix} {playerName} pulled [ {displayReels} ] -> {outcomeLabel}! Wins {this.amountParser.Format(totalPayout)}g."
+                : $"{prefix} {playerName} pulled [ {displayReels} ] -> No match. Jackpot is now {this.amountParser.Format(updatedJackpot)}g!");
+
+        executionService.RequestBroadcast(broadcast);
     }
 
     private string ResolvePlayerName(GameActionConfig action, GameSessionContext context, IGameActionExecutionService executionService) {
@@ -153,8 +174,7 @@ public class ResolveSlots777Handler : IGameActionHandler {
 
         long sum = 0L;
         for (int i = context.ActiveBets.Count - 1; i >= 0; i--) {
-            if (context.ActiveBets[i].PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase))
-                sum += context.ActiveBets[i].Amount;
+            if (context.ActiveBets[i].PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase)) sum += context.ActiveBets[i].Amount;
         }
 
         if (sum > 0) return sum;
@@ -182,8 +202,7 @@ public class ResolveSlots777Handler : IGameActionHandler {
         if (reelSize == DefaultSymbols.Length) return DefaultSymbols;
 
         var dynamicSymbols = new string[reelSize];
-        for (int i = 0; i < reelSize; i++)
-            dynamicSymbols[i] = i == reelSize - 1 ? "777" : $"Symbol {i + 1}";
+        for (int i = 0; i < reelSize; i++) dynamicSymbols[i] = i == reelSize - 1 ? "777" : $"Symbol {i + 1}";
         return dynamicSymbols;
     }
 
@@ -206,29 +225,50 @@ public class ResolveSlots777Handler : IGameActionHandler {
         int max) {
 
         if (!action.Parameters.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) return Math.Clamp(fallback, min, max);
+
         string formatted = executionService.FormatString(raw, context);
         return int.TryParse(formatted, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val)
             ? Math.Clamp(val, min, max)
             : Math.Clamp(fallback, min, max);
     }
 
-    private long GetLongParam(
+    private long ResolveLongValue(
         GameActionConfig action,
-        string varKeyParam,
+        string paramKey,
         GameSessionContext context,
         IGameActionExecutionService executionService,
         long fallback) {
 
-        if (!action.Parameters.TryGetValue(varKeyParam, out var rawVarName) || string.IsNullOrWhiteSpace(rawVarName))
-            return fallback;
+        if (!action.Parameters.TryGetValue(paramKey, out var raw) || string.IsNullOrWhiteSpace(raw)) return fallback;
 
-        string varName = executionService.FormatString(rawVarName, context).Trim();
-        if (!context.Variables.TryGetValue(varName, out var val) || val == null) return fallback;
+        string formatted = executionService.FormatString(raw, context).Trim();
+        if (string.IsNullOrEmpty(formatted)) return fallback;
+
+        if (long.TryParse(formatted, NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsedLong)) return parsedLong;
+        if (this.amountParser.TryParse(formatted, out long parsedAmount)) return parsedAmount;
+
+        return ReadVariableLong(context, ExtractVariableKey(raw), fallback);
+    }
+
+    private static long ReadVariableLong(GameSessionContext context, string variableKey, long fallback) {
+        if (string.IsNullOrWhiteSpace(variableKey)) return fallback;
+        if (!context.Variables.TryGetValue(variableKey, out var val) || val == null) return fallback;
 
         if (val is long l) return l;
         if (val is int i) return i;
         return long.TryParse(val.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed)
             ? parsed
             : fallback;
+    }
+
+    private static string ExtractVariableKey(string rawKey) {
+        string trimmed = rawKey.Trim();
+        if (trimmed.StartsWith("{Var.", StringComparison.OrdinalIgnoreCase) && trimmed.EndsWith("}", StringComparison.Ordinal))
+            return trimmed.Substring(5, trimmed.Length - 6).Trim();
+
+        if (trimmed.StartsWith("Var.", StringComparison.OrdinalIgnoreCase))
+            return trimmed.Substring(4).Trim();
+
+        return trimmed;
     }
 }

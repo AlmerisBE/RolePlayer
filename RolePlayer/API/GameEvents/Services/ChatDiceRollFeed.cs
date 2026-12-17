@@ -168,8 +168,7 @@ public partial class ChatDiceRollFeed : IDiceRollFeed, IDisposable {
         return messageText.Contains("you roll", StringComparison.OrdinalIgnoreCase) ||
                messageText.Contains("vous obtenez", StringComparison.OrdinalIgnoreCase) ||
                messageText.Contains("vous jetez", StringComparison.OrdinalIgnoreCase) ||
-               messageText.Contains("du würfelst", StringComparison.OrdinalIgnoreCase) ||
-               messageText.Contains("を出した", StringComparison.Ordinal);
+               messageText.Contains("du würfelst", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose() {

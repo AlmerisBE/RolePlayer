@@ -24,6 +24,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                 { "lever_emote_id", 16 },
                 { "default_stake", 10000L },
                 { "slots_active_player", "" },
+                { "slots_lever_pulled", false },
                 { "slots_last_reels", "" },
                 { "slots_last_payout", 0L }
             },
@@ -60,11 +61,12 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "waiting_for_player",
                     Name = "Waiting For Lever Pull",
-                    GmDescription = "A player types !spin [amount] and performs the lever emote. Host rolls three /random 7 pulls when prompted.",
+                    GmDescription = "A player types !spin [amount] and performs the lever emote. Host rolls three /random 7 pulls automatically.",
                     ActiveModules = new List<GameModuleConfig> {
                         new GameModuleConfig {
                             ModuleType = "ChatListener",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!spin" } },
+                            ConditionExpressions = new List<string> { "Var.slots_lever_pulled == false" },
                             OnTriggerActions = new List<GameActionConfig> {
                                 new GameActionConfig {
                                     ActionType = "ClearBets",
@@ -86,6 +88,13 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                     }
                                 },
                                 new GameActionConfig {
+                                    ActionType = "SetVariable",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "TargetVar", "slots_lever_pulled" },
+                                        { "Value", "false" }
+                                    }
+                                },
+                                new GameActionConfig {
                                     ActionType = "BroadcastMessage",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "Message", "[Slots 777] {Event.Sender} loaded {Bets.Pool}g! Pull the lever emote now!" }
@@ -96,8 +105,17 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         new GameModuleConfig {
                             ModuleType = "EmoteListener",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "EmoteId", "{Var.lever_emote_id}" } },
-                            ConditionExpressions = new List<string> { "Var.slots_active_player != ''" },
+                            ConditionExpressions = new List<string> {
+                                "Var.slots_active_player != '' && Var.slots_lever_pulled == false && Event.Sender == Var.slots_active_player"
+                            },
                             OnTriggerActions = new List<GameActionConfig> {
+                                new GameActionConfig {
+                                    ActionType = "SetVariable",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "TargetVar", "slots_lever_pulled" },
+                                        { "Value", "true" }
+                                    }
+                                },
                                 new GameActionConfig {
                                     ActionType = "BroadcastMessage",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
@@ -115,7 +133,9 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         },
                         new GameModuleConfig {
                             ModuleType = "DiceListener",
-                            ConditionExpressions = new List<string> { "Event.IsHost == true && Event.MaxRoll == 7 && Var.slots_active_player != ''" },
+                            ConditionExpressions = new List<string> {
+                                "Event.IsHost == true && Event.MaxRoll == 7 && Var.slots_active_player != ''"
+                            },
                             OnTriggerActions = new List<GameActionConfig> {
                                 new GameActionConfig {
                                     ActionType = "ResolveSlots777",
@@ -127,23 +147,12 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                         { "JackpotVar", "jackpot" },
                                         { "JackpotContribution", "{Var.jackpot_contribution}" },
                                         { "JackpotResetValue", "100000" },
+                                        { "PersistentJackpotKey", "emote_slots_777_jackpot" },
+                                        { "ClearPlayerVar", "slots_active_player" },
+                                        { "ClearLeverVar", "slots_lever_pulled" },
                                         { "TripleMultiplier", "10" },
                                         { "PairMultiplier", "2" },
                                         { "ResultPrefix", "[Slots 777]" }
-                                    }
-                                },
-                                new GameActionConfig {
-                                    ActionType = "SavePersistentVariable",
-                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                        { "Key", "emote_slots_777_jackpot" },
-                                        { "SourceVar", "jackpot" }
-                                    }
-                                },
-                                new GameActionConfig {
-                                    ActionType = "SetVariable",
-                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                        { "TargetVar", "slots_active_player" },
-                                        { "Value", "" }
                                     }
                                 }
                             }

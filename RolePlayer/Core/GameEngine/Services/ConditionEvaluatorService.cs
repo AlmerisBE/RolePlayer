@@ -24,7 +24,9 @@ public class ConditionEvaluatorService : IConditionEvaluatorService {
     }
 
     public bool Evaluate(string expression, GameSessionContext context) {
-        return this.evaluator.Evaluate(expression, varName => {
+        string preparedExpression = InterpolateNestedTokens(expression, context);
+
+        return this.evaluator.Evaluate(preparedExpression, varName => {
             string resolvedVarName = InterpolateNestedTokens(varName, context);
 
             if (resolvedVarName.Equals("Participants.Count", StringComparison.OrdinalIgnoreCase)) return context.Participants.Count;
@@ -42,6 +44,8 @@ public class ConditionEvaluatorService : IConditionEvaluatorService {
 
             if (resolvedVarName.StartsWith("Event.", StringComparison.OrdinalIgnoreCase))
                 return ResolveEventProperty(resolvedVarName.Substring(6), context.CurrentEvent);
+
+            if (context.Variables.TryGetValue(resolvedVarName, out var directVal)) return directVal;
 
             return null;
         });

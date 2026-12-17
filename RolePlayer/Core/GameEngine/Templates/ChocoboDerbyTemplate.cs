@@ -86,7 +86,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                     ActiveModules = new List<GameModuleConfig> {
                         new GameModuleConfig {
                             ModuleType = "DiceListener",
-                            ConditionExpressions = new List<string> { "Event.IsHost == true && derby_has_winner == false" },
+                            ConditionExpressions = new List<string> { "Event.IsHost == true && Var.derby_has_winner == false" },
                             OnTriggerActions = new List<GameActionConfig> {
                                 new GameActionConfig {
                                     ActionType = "AdvanceChocoboDerby",
@@ -101,7 +101,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                         new GameModuleConfig {
                             ModuleType = "ChatListener",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!step" } },
-                            ConditionExpressions = new List<string> { "Event.Sender != '' && derby_has_winner == false" },
+                            ConditionExpressions = new List<string> { "Event.Sender != '' && Var.derby_has_winner == false" },
                             OnTriggerActions = new List<GameActionConfig> {
                                 new GameActionConfig {
                                     ActionType = "AdvanceChocoboDerby",
