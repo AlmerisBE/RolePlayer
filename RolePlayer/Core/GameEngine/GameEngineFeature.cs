@@ -15,6 +15,8 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IDefaultGameTemplate, TruthOrDareTemplate>();
         services.AddSingleton<IDefaultGameTemplate, BlackjackTemplate>();
         services.AddSingleton<IDefaultGameTemplate, NaughtyGamesTemplate>();
+        services.AddSingleton<IDefaultGameTemplate, EorzeanRouletteTemplate>();
+        services.AddSingleton<IDefaultGameTemplate, EmoteSlotsTemplate>();
 
         services.AddSingleton<IGameTemplateProvider, DefaultGameTemplateProvider>();
         services.AddSingleton<ISystemMessageTracker, SystemMessageTracker>();
@@ -44,6 +46,10 @@ public class GameEngineFeature : IFeatureModule {
         services.AddTransient<IGameActionHandler, BroadcastMessageHandler>();
         services.AddTransient<IGameActionHandler, AdvanceStageHandler>();
         services.AddTransient<IGameActionHandler, StopGameHandler>();
+
+        // Roulette & Emote Slots Handlers
+        services.AddTransient<IGameActionHandler, ResolveRouletteHandler>();
+        services.AddTransient<IGameActionHandler, ResolveSlots777Handler>();
 
         // Casino & Betting Action Handlers
         services.AddTransient<IGameActionHandler, PlaceBetHandler>();
