@@ -21,6 +21,7 @@ public class MiniHudFeature : IFeatureModule {
         services.AddSingleton<IMiniHudVisibilityService, MiniHudVisibilityService>();
 
         services.AddSingleton<IHudWidget, ActiveEmoteHudWidget>();
+        services.AddSingleton<IHudWidget, TargetEmoteHudWidget>();
 
         services.AddSingleton<MiniHudPresenter>();
         services.AddSingleton<IMiniHudPresenter>(p => p.GetRequiredService<MiniHudPresenter>());

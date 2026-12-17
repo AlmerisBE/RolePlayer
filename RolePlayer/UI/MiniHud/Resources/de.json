@@ -19,5 +19,10 @@
   "minihud_tooltip_cpose": "Klicken, um die Pose zu wechseln (/cpose)",
   "minihud_ctx_cpose": "Pose wechseln (/cpose)",
   "minihud_ctx_hide": "Mini-HUD ausblenden (/rp hud)",
-  "minihud_status_tooltip": "RolePlayer Mini-HUD umschalten (/rp hud)"
+  "minihud_status_tooltip": "RolePlayer Mini-HUD umschalten (/rp hud)",
+  "minihud_widget_target_emote": "Standard-Emote des Ziels",
+  "minihud_target_emote_label": "Ziel-Emote",
+  "minihud_target_header": "Ziel: {0}",
+  "minihud_no_target": "Kein Charakter anvisiert",
+  "minihud_tooltip_mimic": "Klicken, um dieses Emote auszuführen"
 }

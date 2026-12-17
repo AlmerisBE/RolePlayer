@@ -19,5 +19,10 @@
   "minihud_tooltip_cpose": "Cliquer pour changer de posture (/cpose)",
   "minihud_ctx_cpose": "Changer de posture (/cpose)",
   "minihud_ctx_hide": "Masquer le Mini-HUD (/rp hud)",
-  "minihud_status_tooltip": "Afficher / Masquer le Mini-HUD (/rp hud)"
+  "minihud_status_tooltip": "Afficher / Masquer le Mini-HUD (/rp hud)",
+  "minihud_widget_target_emote": "Emote vanilla de la cible",
+  "minihud_target_emote_label": "Emote de la cible",
+  "minihud_target_header": "Cible : {0}",
+  "minihud_no_target": "Aucun personnage ciblé",
+  "minihud_tooltip_mimic": "Cliquer pour reproduire cette emote"
 }

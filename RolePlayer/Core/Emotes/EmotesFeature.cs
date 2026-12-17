@@ -9,5 +9,6 @@ public class EmotesFeature : IFeatureModule {
     public void RegisterServices(IServiceCollection services) {
         services.AddSingleton<IEmoteCache, EmoteCacheService>();
         services.AddSingleton<IActiveEmoteTracker, ActiveEmoteTrackerService>();
+        services.AddSingleton<ITargetEmoteTracker, TargetEmoteTrackerService>();
     }
 }

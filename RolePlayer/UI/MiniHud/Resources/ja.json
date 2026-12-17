@@ -19,5 +19,10 @@
   "minihud_tooltip_cpose": "クリックでポーズ変更 (/cpose)",
   "minihud_ctx_cpose": "ポーズを変える (/cpose)",
   "minihud_ctx_hide": "ミニHUDを隠す (/rp hud)",
-  "minihud_status_tooltip": "ミニHUDの表示切り替え (/rp hud)"
+  "minihud_status_tooltip": "ミニHUDの表示切り替え (/rp hud)",
+  "minihud_widget_target_emote": "ターゲットの通常エモート",
+  "minihud_target_emote_label": "ターゲットエモート",
+  "minihud_target_header": "ターゲット: {0}",
+  "minihud_no_target": "ターゲットなし",
+  "minihud_tooltip_mimic": "クリックして同じエモートを実行"
 }

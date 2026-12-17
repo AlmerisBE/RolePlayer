@@ -20,6 +20,14 @@
 	</ItemGroup>
 
 	<ItemGroup>
+	  <EmbeddedResource Remove="UI\Statistics\Resources\de.json" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Compile Include="UI\Statistics\Resources\de.json" />
+	</ItemGroup>
+
+	<ItemGroup>
 	  <Folder Include="UI\MiniHud\Resources\" />
 	</ItemGroup>
 </Project>
