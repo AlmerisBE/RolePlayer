@@ -240,7 +240,7 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
 
             while (clipper.Step()) {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
-                    this.DrawModStatRow(i + 1, mods[i]);
+                    DrawModStatRow(i + 1, mods[i]);
             }
 
             ImGui.EndTable();

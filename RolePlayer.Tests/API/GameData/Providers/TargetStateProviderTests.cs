@@ -18,7 +18,10 @@ public class TargetStateProviderTests {
         var dataManager = Substitute.For<IDataManager>();
         var normalizer = new PlayerNameNormalizer();
 
+        targetManager.SoftTarget.Returns((IGameObject?)null);
+
         var localPlayer = Substitute.For<IPlayerCharacter>();
+        localPlayer.Address.Returns(0x0500);
         localPlayer.GameObjectId.Returns(1UL);
         objectTable.LocalPlayer.Returns(localPlayer);
 

@@ -54,8 +54,7 @@ public class TargetStateProvider : ITargetStateProvider {
             return false;
         }
 
-        var target = this.targetManager.SoftTarget ?? this.targetManager.Target;
-        if (target is not ICharacter chara || chara.Address == nint.Zero) {
+        if (this.GetEffectiveTarget() is not ICharacter chara) {
             state = default;
             return false;
         }
@@ -67,8 +66,7 @@ public class TargetStateProvider : ITargetStateProvider {
     }
 
     public string ResolveCurrentTargetName() {
-        var target = this.targetManager.SoftTarget ?? this.targetManager.Target;
-        if (target is not ICharacter chara || chara.Name == null) return string.Empty;
+        if (this.GetEffectiveTarget() is not ICharacter chara || chara.Name == null) return string.Empty;
 
         string normalized = this.nameNormalizer.Normalize(chara.Name.TextValue);
         if (string.IsNullOrEmpty(normalized)) return string.Empty;
@@ -84,6 +82,16 @@ public class TargetStateProvider : ITargetStateProvider {
         }
 
         return normalized;
+    }
+
+    private IGameObject? GetEffectiveTarget() {
+        var softTarget = this.targetManager.SoftTarget;
+        if (softTarget != null && softTarget.Address != nint.Zero) return softTarget;
+
+        var hardTarget = this.targetManager.Target;
+        if (hardTarget != null && hardTarget.Address != nint.Zero) return hardTarget;
+
+        return null;
     }
 
     private string ResolveLuminaWorldName(uint worldId) {
