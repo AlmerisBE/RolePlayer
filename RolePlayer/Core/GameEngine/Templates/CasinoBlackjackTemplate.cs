@@ -1,0 +1,175 @@
+﻿namespace RolePlayer.Core.GameEngine.Templates;
+
+using RolePlayer.Core.GameEngine.Contracts;
+using RolePlayer.Core.GameEngine.Models;
+using System;
+using System.Collections.Generic;
+
+public class CasinoBlackjackTemplate : IDefaultGameTemplate {
+    public string FileName => "CasinoBlackjack.json";
+
+    public GameDefinition Build() {
+        return new GameDefinition {
+            Name = "Casino Blackjack (vs Dealer)",
+            Author = "Almeris",
+            Description = "Players bet with !bet <amount>, draw cards via /random 13, and use !hit, !double, or !stand. Host rolls /random 13 to play the dealer hand up to 17.",
+            AllowChatRegistration = true,
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                { "TrackScores", "false" },
+                { "TrackBets", "true" }
+            },
+            InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) {
+                { "min_bet", 1000L },
+                { "bj_dealer_total", 0 },
+                { "bj_dealer_busted", false },
+                { "bj_all_done", false },
+                { "bj_last_player", "" },
+                { "bj_last_total", 0 },
+                { "bj_last_busted", false }
+            },
+            ExposedVariables = new List<GameVariableDefinition> {
+                new GameVariableDefinition { Key = "min_bet", Label = "Minimum Bet (Gil)", Type = "Number" }
+            },
+            Stages = new List<GameStage> {
+                new GameStage {
+                    Id = "betting_phase",
+                    Name = "Betting & Opening Draw",
+                    GmDescription = "Players place bets with !bet <amount> and roll /random 13 to draw cards. Advance manually to Dealer Turn when ready.",
+                    OnEnterActions = new List<GameActionConfig> {
+                        new GameActionConfig {
+                            ActionType = "ClearBets",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "Scope", "All" },
+                                { "ClearLastPayouts", "true" }
+                            }
+                        },
+                        new GameActionConfig {
+                            ActionType = "ResolveCasinoBlackjack",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "Mode", "InitRound" },
+                                { "ResultPrefix", "[Blackjack]" }
+                            }
+                        }
+                    },
+                    ActiveModules = new List<GameModuleConfig> {
+                        new GameModuleConfig {
+                            ModuleType = "ChatListener",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!bet" } },
+                            OnTriggerActions = new List<GameActionConfig> {
+                                new GameActionConfig {
+                                    ActionType = "PlaceBet",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "RequireTarget", "false" },
+                                        { "ReplaceExisting", "true" },
+                                        { "MinBet", "{Var.min_bet}" },
+                                        { "ConfirmMessage", "[Blackjack] {Event.Sender} bets {Bet.Amount}g! Roll /random 13 to draw." }
+                                    }
+                                }
+                            }
+                        },
+                        new GameModuleConfig {
+                            ModuleType = "DiceListener",
+                            ConditionExpressions = new List<string> { "Event.IsHost == false && Event.MaxRoll == 13" },
+                            OnTriggerActions = new List<GameActionConfig> {
+                                new GameActionConfig {
+                                    ActionType = "ResolveCasinoBlackjack",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "Mode", "PlayerHit" },
+                                        { "ResultPrefix", "[Blackjack]" }
+                                    }
+                                }
+                            }
+                        },
+                        new GameModuleConfig {
+                            ModuleType = "ChatListener",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!stand" } },
+                            OnTriggerActions = new List<GameActionConfig> {
+                                new GameActionConfig {
+                                    ActionType = "ResolveCasinoBlackjack",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "Mode", "PlayerStand" },
+                                        { "ResultPrefix", "[Blackjack]" }
+                                    }
+                                }
+                            }
+                        },
+                        new GameModuleConfig {
+                            ModuleType = "ChatListener",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!double" } },
+                            OnTriggerActions = new List<GameActionConfig> {
+                                new GameActionConfig {
+                                    ActionType = "ResolveCasinoBlackjack",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "Mode", "PlayerDouble" },
+                                        { "ResultPrefix", "[Blackjack]" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    Transitions = new List<GameTransition> {
+                        new GameTransition { TargetStageId = "dealer_turn", TriggerType = "Manual", ConditionExpression = "Bets.Count >= 1" }
+                    }
+                },
+                new GameStage {
+                    Id = "dealer_turn",
+                    Name = "Dealer Turn",
+                    GmDescription = "Host rolls /random 13 until dealer reaches 17+, then advances manually to settle payouts.",
+                    OnEnterActions = new List<GameActionConfig> {
+                        new GameActionConfig {
+                            ActionType = "BroadcastMessage",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "Message", "[Blackjack] Player actions closed! Dealer is rolling /random 13..." }
+                            }
+                        },
+                        new GameActionConfig {
+                            ActionType = "RollHostDice",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "MaxRoll", "13" },
+                                { "Count", "1" }
+                            }
+                        }
+                    },
+                    ActiveModules = new List<GameModuleConfig> {
+                        new GameModuleConfig {
+                            ModuleType = "DiceListener",
+                            ConditionExpressions = new List<string> { "Event.IsHost == true && Event.MaxRoll == 13" },
+                            OnTriggerActions = new List<GameActionConfig> {
+                                new GameActionConfig {
+                                    ActionType = "ResolveCasinoBlackjack",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "Mode", "DealerDraw" },
+                                        { "ResultPrefix", "[Blackjack]" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    Transitions = new List<GameTransition> {
+                        new GameTransition { TargetStageId = "settle_round", TriggerType = "Manual" }
+                    }
+                },
+                new GameStage {
+                    Id = "settle_round",
+                    Name = "Settle Payouts",
+                    GmDescription = "Calculates and broadcasts final payouts against the dealer total.",
+                    OnEnterActions = new List<GameActionConfig> {
+                        new GameActionConfig {
+                            ActionType = "ResolveCasinoBlackjack",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "Mode", "Settle" },
+                                { "BlackjackMultiplier", "2.5" },
+                                { "WinMultiplier", "2.0" },
+                                { "PushMultiplier", "1.0" },
+                                { "ResultPrefix", "[Blackjack]" }
+                            }
+                        }
+                    },
+                    Transitions = new List<GameTransition> {
+                        new GameTransition { TargetStageId = "betting_phase", TriggerType = "Manual" }
+                    }
+                }
+            }
+        };
+    }
+}

@@ -93,4 +93,21 @@ public class GameHostPresenterTests {
 
         mockSession.Received(1).AddParticipant("Dou King@Phoenix");
     }
+
+    [Fact]
+    public void ActiveBetsAndLastRoundPayouts_ExposeSessionPoolAndSettlementRecords() {
+        using var presenter = this.CreatePresenter(out var mockSession, out _, out _);
+
+        mockSession.ActiveBets.Returns(new List<PlayerBet> {
+            new PlayerBet { PlayerName = "Alice", Amount = 25_000L, TargetOption = "red" },
+            new PlayerBet { PlayerName = "Bob", Amount = 75_000L, TargetOption = "black" }
+        });
+        mockSession.LastRoundPayouts.Returns(new List<PayoutRecord> {
+            new PayoutRecord { PlayerName = "Alice", StakeAmount = 25_000L, TotalPayout = 50_000L, OutcomeLabel = "Win (2x)" }
+        });
+
+        Assert.Equal(100_000L, presenter.TotalBetPool);
+        Assert.Equal(2, presenter.ActiveBets.Count);
+        Assert.Single(presenter.LastRoundPayouts);
+    }
 }

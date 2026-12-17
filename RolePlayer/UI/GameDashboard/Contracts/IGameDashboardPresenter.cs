@@ -13,30 +13,27 @@ public interface IGameDashboardPresenter : IDisposable {
     HashSet<GameChatChannel> SelectedChannels { get; }
     SessionState CurrentState { get; }
     IReadOnlyList<string> Participants { get; }
-
+    IReadOnlyList<PlayerBet> ActiveBets { get; }
+    IReadOnlyList<PayoutRecord> LastRoundPayouts { get; }
+    long TotalBetPool { get; }
     IReadOnlyDictionary<string, object> ActiveVariables { get; }
-
+    IReadOnlyList<TimeSpan> RemainingTimers { get; }
     string CurrentStageName { get; }
     string NextManualStageName { get; }
-    bool AllowChatRegistration { get; set; }
-    string CurrentTargetName { get; }
     string CurrentStageDescription { get; }
-    IReadOnlyList<TimeSpan> RemainingTimers { get; }
+    string CurrentTargetName { get; }
     string LastErrorKey { get; }
+    bool AllowChatRegistration { get; set; }
 
     void SelectGame(GameDefinition? game);
-    void SetBroadcastChannel(GameChatChannel channel);
     void ToggleChannel(GameChatChannel channel);
+    void SetBroadcastChannel(GameChatChannel channel);
     void StartSession();
     void StopSession();
-
+    void SetVariable(string key, object value);
     void DismissError();
-
     void AdvanceStage();
     void AddTarget();
     void RemoveParticipant(string name);
-
-    void SetVariable(string key, object value);
-
     void SaveGameConfig();
 }

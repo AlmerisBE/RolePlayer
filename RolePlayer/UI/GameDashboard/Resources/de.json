@@ -72,5 +72,12 @@
   "channel_alliance": "Allianz",
   "channel_freecompany": "FG",
   "channel_custom": "Benutzerdefiniert",
-  "host_timer_display": "Timer: {0}"
+  "host_timer_display": "Timer: {0}",
+  "host_bets_header": "Aktive Einsätze (Pot: {0}g)",
+  "host_no_active_bets": "Keine aktiven Einsätze im Pot.",
+  "host_bet_target": "Ziel",
+  "host_bet_amount": "Einsatz",
+  "host_last_payouts_header": "Letzte Auszahlungen",
+  "host_payout_outcome": "Ergebnis",
+  "host_payout_amount": "Auszahlung"
 }

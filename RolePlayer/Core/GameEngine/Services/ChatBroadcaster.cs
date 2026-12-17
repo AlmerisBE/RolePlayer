@@ -46,24 +46,30 @@ public class ChatBroadcaster : IChatBroadcaster, IDisposable {
         foreach (var line in lines) {
             var trimmed = line.Trim();
             if (string.IsNullOrWhiteSpace(trimmed)) continue;
-
             if (trimmed.StartsWith("<wait", StringComparison.OrdinalIgnoreCase)) continue;
 
-            string trackableText = trimmed;
-            if (trimmed.StartsWith("/")) {
-                int firstSpace = trimmed.IndexOf(' ');
-                if (firstSpace != -1 && firstSpace < trimmed.Length - 1) {
-                    trackableText = trimmed.Substring(firstSpace + 1).Trim();
+            if (!IsNativeDiceSlashCommand(trimmed)) {
+                string trackableText = trimmed;
+                if (trimmed.StartsWith("/")) {
+                    int firstSpace = trimmed.IndexOf(' ');
+                    if (firstSpace != -1 && firstSpace < trimmed.Length - 1)
+                        trackableText = trimmed.Substring(firstSpace + 1).Trim();
                 }
+
+                this.systemMessageTracker.TrackMessage(trackableText);
             }
 
-            this.systemMessageTracker.TrackMessage(trackableText);
             this.messageQueue.Enqueue((trimmed, channel));
         }
 
-        if (wasEmpty) {
-            this.lastBroadcastTime = DateTime.Now;
-        }
+        if (wasEmpty) this.lastBroadcastTime = DateTime.Now;
+    }
+
+    private static bool IsNativeDiceSlashCommand(string commandLine) {
+        return commandLine.Equals("/random", StringComparison.OrdinalIgnoreCase) ||
+               commandLine.StartsWith("/random ", StringComparison.OrdinalIgnoreCase) ||
+               commandLine.Equals("/dice", StringComparison.OrdinalIgnoreCase) ||
+               commandLine.StartsWith("/dice ", StringComparison.OrdinalIgnoreCase);
     }
 
     private void OnFrameworkUpdate(IFramework fw) {

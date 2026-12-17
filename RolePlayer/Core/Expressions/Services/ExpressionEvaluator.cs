@@ -3,9 +3,12 @@
 using RolePlayer.Core.Expressions.Contracts;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 public class ExpressionEvaluator : IExpressionEvaluator {
+    private static readonly string[] KnownOperators = { "==", "!=", ">=", "<=", " CONTAINS ", " NOT_CONTAINS ", ">", "<", "=" };
+
     public bool Validate(string expression, out string errorMessage) {
         errorMessage = string.Empty;
         if (string.IsNullOrWhiteSpace(expression)) {
@@ -13,8 +16,21 @@ public class ExpressionEvaluator : IExpressionEvaluator {
             return false;
         }
 
-        string[] knownOperators = { "==", "!=", ">=", "<=", " CONTAINS ", " NOT_CONTAINS ", ">", "<", "=" };
-        bool hasOperator = knownOperators.Any(op => expression.IndexOf(op, StringComparison.OrdinalIgnoreCase) != -1);
+        var orParts = SplitOutsideQuotes(expression, "||");
+        if (orParts.Count > 1) {
+            foreach (var part in orParts)
+                if (!this.Validate(part, out errorMessage)) return false;
+            return true;
+        }
+
+        var andParts = SplitOutsideQuotes(expression, "&&");
+        if (andParts.Count > 1) {
+            foreach (var part in andParts)
+                if (!this.Validate(part, out errorMessage)) return false;
+            return true;
+        }
+
+        bool hasOperator = KnownOperators.Any(op => expression.IndexOf(op, StringComparison.OrdinalIgnoreCase) != -1);
 
         if (!hasOperator) {
             string trimmed = expression.Trim();
@@ -37,12 +53,33 @@ public class ExpressionEvaluator : IExpressionEvaluator {
     public bool Evaluate(string expression, Func<string, object?> variableResolver) {
         if (string.IsNullOrWhiteSpace(expression)) return true;
 
-        string[] knownOperators = { "==", "!=", ">=", "<=", " CONTAINS ", " NOT_CONTAINS ", ">", "<", "=" };
+        if (expression.Contains("||", StringComparison.Ordinal)) {
+            var orParts = SplitOutsideQuotes(expression, "||");
+            if (orParts.Count > 1) {
+                foreach (var part in orParts)
+                    if (this.Evaluate(part, variableResolver)) return true;
+                return false;
+            }
+        }
+
+        if (expression.Contains("&&", StringComparison.Ordinal)) {
+            var andParts = SplitOutsideQuotes(expression, "&&");
+            if (andParts.Count > 1) {
+                foreach (var part in andParts)
+                    if (!this.Evaluate(part, variableResolver)) return false;
+                return true;
+            }
+        }
+
+        return this.EvaluateAtomic(expression, variableResolver);
+    }
+
+    private bool EvaluateAtomic(string expression, Func<string, object?> variableResolver) {
         string op = string.Empty;
         string leftRaw = expression;
         string rightRaw = string.Empty;
 
-        foreach (var knownOp in knownOperators) {
+        foreach (var knownOp in KnownOperators) {
             int idx = expression.IndexOf(knownOp, StringComparison.OrdinalIgnoreCase);
             if (idx != -1) {
                 leftRaw = expression.Substring(0, idx).Trim();
@@ -69,14 +106,16 @@ public class ExpressionEvaluator : IExpressionEvaluator {
         object? leftValue = this.ResolveValue(leftRaw, variableResolver);
         object? rightValue = this.ResolveValue(rightRaw, variableResolver);
 
-        return this.Compare(leftValue, op, rightValue);
+        return Compare(leftValue, op, rightValue);
     }
 
     private object? ResolveValue(string raw, Func<string, object?> variableResolver) {
         if (string.Equals(raw, "null", StringComparison.OrdinalIgnoreCase)) return null;
-        if (long.TryParse(raw, out long longVal)) return longVal;
-        if (raw.StartsWith("'") && raw.EndsWith("'")) return raw.Trim('\'');
-        if (raw.StartsWith("\"") && raw.EndsWith("\"")) return raw.Trim('"');
+        if (bool.TryParse(raw, out bool boolVal)) return boolVal;
+        if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long longVal)) return longVal;
+        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double doubleVal)) return doubleVal;
+        if (raw.Length >= 2 && raw.StartsWith("'") && raw.EndsWith("'")) return raw.Substring(1, raw.Length - 2);
+        if (raw.Length >= 2 && raw.StartsWith("\"") && raw.EndsWith("\"")) return raw.Substring(1, raw.Length - 2);
 
         bool hasBraces = raw.StartsWith("{") && raw.EndsWith("}");
         string cleanVarName = hasBraces ? raw.Substring(1, raw.Length - 2) : raw;
@@ -84,15 +123,22 @@ public class ExpressionEvaluator : IExpressionEvaluator {
         object? resolved = variableResolver(cleanVarName);
         if (resolved != null) return resolved;
 
-        // Si le texte ressemble formellement à une variable mais n'est pas trouvé, on retourne strictement null.
-        if (hasBraces || cleanVarName.StartsWith("Var.", StringComparison.OrdinalIgnoreCase) || cleanVarName.StartsWith("Event.", StringComparison.OrdinalIgnoreCase)) return null;
+        if (hasBraces ||
+            cleanVarName.StartsWith("Var.", StringComparison.OrdinalIgnoreCase) ||
+            cleanVarName.StartsWith("Event.", StringComparison.OrdinalIgnoreCase) ||
+            cleanVarName.StartsWith("Bets.", StringComparison.OrdinalIgnoreCase)) {
+            return null;
+        }
 
         return raw;
     }
 
-    private bool Compare(object? left, string op, object? right) {
-        if (op == "CONTAINS" && left is IEnumerable<string> list && right is string strRight) return list.Contains(strRight, StringComparer.OrdinalIgnoreCase);
-        if (op == "NOT_CONTAINS" && left is IEnumerable<string> listNot && right is string strRightNot) return !listNot.Contains(strRightNot, StringComparer.OrdinalIgnoreCase);
+    private static bool Compare(object? left, string op, object? right) {
+        if (op == "CONTAINS" && left is IEnumerable<string> list && right is string strRight)
+            return list.Contains(strRight, StringComparer.OrdinalIgnoreCase);
+
+        if (op == "NOT_CONTAINS" && left is IEnumerable<string> listNot && right is string strRightNot)
+            return !listNot.Contains(strRightNot, StringComparer.OrdinalIgnoreCase);
 
         if (left == null || right == null) {
             if (op == "==" || op == "=") return left == right;
@@ -100,7 +146,19 @@ public class ExpressionEvaluator : IExpressionEvaluator {
             return false;
         }
 
-        if (long.TryParse(left.ToString(), out long lVal) && long.TryParse(right.ToString(), out long rVal)) {
+        if (left is bool lBool && right is bool rBool) {
+            return op switch {
+                "==" or "=" => lBool == rBool,
+                "!=" => lBool != rBool,
+                _ => false
+            };
+        }
+
+        string leftStr = Convert.ToString(left, CultureInfo.InvariantCulture) ?? string.Empty;
+        string rightStr = Convert.ToString(right, CultureInfo.InvariantCulture) ?? string.Empty;
+
+        if (long.TryParse(leftStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out long lVal) &&
+            long.TryParse(rightStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out long rVal)) {
             return op switch {
                 "==" or "=" => lVal == rVal,
                 "!=" => lVal != rVal,
@@ -112,13 +170,48 @@ public class ExpressionEvaluator : IExpressionEvaluator {
             };
         }
 
-        string leftStr = left.ToString() ?? string.Empty;
-        string rightStr = right.ToString() ?? string.Empty;
+        if (double.TryParse(leftStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double ldVal) &&
+            double.TryParse(rightStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double rdVal)) {
+            return op switch {
+                "==" or "=" => Math.Abs(ldVal - rdVal) < 0.0001,
+                "!=" => Math.Abs(ldVal - rdVal) >= 0.0001,
+                ">" => ldVal > rdVal,
+                ">=" => ldVal >= rdVal,
+                "<" => ldVal < rdVal,
+                "<=" => ldVal <= rdVal,
+                _ => false
+            };
+        }
 
         return op switch {
             "==" or "=" => leftStr.Equals(rightStr, StringComparison.OrdinalIgnoreCase),
             "!=" => !leftStr.Equals(rightStr, StringComparison.OrdinalIgnoreCase),
             _ => false
         };
+    }
+
+    private static List<string> SplitOutsideQuotes(string input, string delimiter) {
+        var segments = new List<string>();
+        bool inSingleQuote = false;
+        bool inDoubleQuote = false;
+        int segmentStart = 0;
+
+        for (int i = 0; i <= input.Length - delimiter.Length; i++) {
+            char c = input[i];
+            if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote;
+            else if (c == '"' && !inSingleQuote) inDoubleQuote = !inDoubleQuote;
+
+            if (inSingleQuote || inDoubleQuote) continue;
+            if (!input.AsSpan(i, delimiter.Length).Equals(delimiter.AsSpan(), StringComparison.Ordinal)) continue;
+
+            segments.Add(input.Substring(segmentStart, i - segmentStart).Trim());
+            i += delimiter.Length - 1;
+            segmentStart = i + 1;
+        }
+
+        if (segments.Count > 0)
+            segments.Add(input.Substring(segmentStart).Trim());
+
+        return segments;
     }
 }
