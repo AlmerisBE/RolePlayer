@@ -108,4 +108,23 @@ public class DeathRollServiceTests {
 
         Assert.Null(service.CurrentState);
     }
+
+    [Fact]
+    public void ProfileLoaded_ResetsActiveDeathRollSessionOnCharacterLogin() {
+        var feed = Substitute.For<IDiceRollFeed>();
+        var executor = Substitute.For<IDiceCommandExecutor>();
+        var targetProvider = Substitute.For<ITargetStateProvider>();
+        var framework = Substitute.For<IFramework>();
+        var configService = Substitute.For<IConfigurationService>();
+        configService.GetConfig().Returns(new PluginConfiguration());
+
+        using var service = new DeathRollService(feed, executor, configService, targetProvider, framework);
+
+        feed.DiceRolled += Raise.Event<Action<DiceRollObservation>>(new DiceRollObservation("Ysaline", false, 542, 999));
+        Assert.NotNull(service.CurrentState);
+
+        // Character login / profile switch clears stale Death Roll state
+        configService.ProfileLoaded += Raise.Event<Action>();
+        Assert.Null(service.CurrentState);
+    }
 }

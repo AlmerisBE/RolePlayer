@@ -56,9 +56,12 @@ public class DeathRollService : IDeathRollService, IDisposable {
         this.framework = framework;
         this.utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
 
+        this.configService.ProfileLoaded += this.OnProfileLoaded;
         this.diceRollFeed.DiceRolled += this.OnDiceRolled;
         this.framework.Update += this.OnFrameworkUpdate;
     }
+
+    private void OnProfileLoaded() => this.Reset();
 
     public void RollNext() {
         var state = this.CurrentState;
@@ -96,18 +99,16 @@ public class DeathRollService : IDeathRollService, IDisposable {
         if (this.frameCounter < ExpirationCheckIntervalFrames) return;
         this.frameCounter = 0;
 
-        if (this.IsExpired(this.CurrentState, this.utcNowProvider()))
-            this.Reset();
+        if (this.IsExpired(this.CurrentState, this.utcNowProvider())) this.Reset();
     }
 
     private void OnDiceRolled(DiceRollObservation observation) {
-        if (observation.Roll < 0 || observation.MaxRoll <= 0) return;
+        if (observation.Roll < 0 || observation.MaxRoll < 2 || observation.MaxRoll > 999 || observation.Roll > observation.MaxRoll) return;
 
         DateTime nowUtc = this.utcNowProvider();
         var previous = this.CurrentState;
 
-        if (previous != null && this.IsExpired(previous, nowUtc))
-            previous = null;
+        if (previous != null && this.IsExpired(previous, nowUtc)) previous = null;
 
         bool isTarget = this.IsCurrentTarget(observation.SenderName);
 
@@ -181,5 +182,6 @@ public class DeathRollService : IDeathRollService, IDisposable {
 
         this.framework.Update -= this.OnFrameworkUpdate;
         this.diceRollFeed.DiceRolled -= this.OnDiceRolled;
+        this.configService.ProfileLoaded -= this.OnProfileLoaded;
     }
 }
