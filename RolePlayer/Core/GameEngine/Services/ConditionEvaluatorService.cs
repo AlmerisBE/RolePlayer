@@ -5,7 +5,7 @@ using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Globalization;
 
 public class ConditionEvaluatorService : IConditionEvaluatorService {
     private IExpressionEvaluator evaluator;
@@ -17,8 +17,9 @@ public class ConditionEvaluatorService : IConditionEvaluatorService {
     public bool EvaluateAll(IEnumerable<string> expressions, GameSessionContext context) {
         if (expressions == null) return true;
 
-        foreach (var expr in expressions)
+        foreach (var expr in expressions) {
             if (!this.Evaluate(expr, context)) return false;
+        }
 
         return true;
     }
@@ -32,8 +33,7 @@ public class ConditionEvaluatorService : IConditionEvaluatorService {
 
             if (resolvedVarName.Equals("Bets.Count", StringComparison.OrdinalIgnoreCase)) return context.ActiveBets.Count;
             if (resolvedVarName.Equals("Bets.Pool", StringComparison.OrdinalIgnoreCase)) return context.TotalPoolAmount;
-            if (resolvedVarName.Equals("Bets.PlayersCount", StringComparison.OrdinalIgnoreCase))
-                return context.ActiveBets.Select(b => b.PlayerName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (resolvedVarName.Equals("Bets.PlayersCount", StringComparison.OrdinalIgnoreCase)) return CountDistinctBetPlayers(context.ActiveBets);
 
             if (resolvedVarName.StartsWith("Var.", StringComparison.OrdinalIgnoreCase)) {
                 string v = resolvedVarName.Substring(4);
@@ -49,10 +49,32 @@ public class ConditionEvaluatorService : IConditionEvaluatorService {
         });
     }
 
+    private static int CountDistinctBetPlayers(List<PlayerBet> bets) {
+        int count = bets.Count;
+        if (count <= 1) return count;
+
+        int distinct = 0;
+        for (int i = 0; i < count; i++) {
+            string candidate = bets[i].PlayerName;
+            bool seenBefore = false;
+            for (int j = 0; j < i; j++) {
+                if (bets[j].PlayerName.Equals(candidate, StringComparison.OrdinalIgnoreCase)) {
+                    seenBefore = true;
+                    break;
+                }
+            }
+            if (!seenBefore) distinct++;
+        }
+
+        return distinct;
+    }
+
     private static string InterpolateNestedTokens(string rawName, GameSessionContext context) {
+        if (string.IsNullOrEmpty(rawName) || !rawName.Contains('{')) return rawName;
+
         string resolved = rawName;
 
-        if (context.CurrentEvent != null) {
+        if (context.CurrentEvent != null && resolved.Contains("{Event.", StringComparison.OrdinalIgnoreCase)) {
             resolved = resolved.Replace("{Event.Sender}", context.CurrentEvent.Sender, StringComparison.OrdinalIgnoreCase);
 
             if (context.CurrentEvent is ChatGameEvent chat) {
@@ -62,15 +84,16 @@ public class ConditionEvaluatorService : IConditionEvaluatorService {
                 resolved = resolved.Replace("{Event.Arg3}", chat.GetArgument(3), StringComparison.OrdinalIgnoreCase);
             }
             else if (context.CurrentEvent is DiceRollGameEvent dice) {
-                resolved = resolved.Replace("{Event.Roll}", dice.Roll.ToString(), StringComparison.OrdinalIgnoreCase);
-                resolved = resolved.Replace("{Event.MaxRoll}", dice.MaxRoll.ToString(), StringComparison.OrdinalIgnoreCase);
+                resolved = resolved.Replace("{Event.Roll}", dice.Roll.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+                resolved = resolved.Replace("{Event.MaxRoll}", dice.MaxRoll.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
             }
         }
 
         if (resolved.Contains("{Var.", StringComparison.OrdinalIgnoreCase)) {
             foreach (var kvp in context.Variables) {
-                if (kvp.Value is List<string>) continue;
-                resolved = resolved.Replace($"{{Var.{kvp.Key}}}", kvp.Value?.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                if (kvp.Key.StartsWith("__", StringComparison.Ordinal)) continue;
+                if (kvp.Value is not (string or ValueType)) continue;
+                resolved = resolved.Replace($"{{Var.{kvp.Key}}}", kvp.Value.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
             }
         }
 

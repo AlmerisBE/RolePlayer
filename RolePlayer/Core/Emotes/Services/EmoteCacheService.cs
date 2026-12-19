@@ -23,10 +23,12 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
     private List<EnrichedEmote>? completedCache;
     private Task? currentRefreshTask;
     private int refreshRequested = 0;
+    private int requestedGeneration = 0;
     private volatile bool isRefreshing = false;
-    private bool isDisposed = false;
+    private volatile bool isReady = false;
+    private volatile bool isDisposed = false;
 
-    public bool IsReady { get; private set; } = false;
+    public bool IsReady => this.isReady;
     public Task? CurrentRefreshTask => this.currentRefreshTask;
 
     public event Action? CacheUpdated;
@@ -57,20 +59,25 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
     public IReadOnlyList<EnrichedEmote> GetCachedEmotes() => this.cache;
 
     public void ForceRefresh() {
+        if (this.isDisposed) return;
+        Interlocked.Increment(ref this.requestedGeneration);
         Interlocked.Exchange(ref this.refreshRequested, 1);
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
+        if (this.isDisposed) return;
+
         var readyCache = Interlocked.Exchange(ref this.completedCache, null);
         if (readyCache != null) {
             this.cache = readyCache;
-            this.IsReady = true;
+            this.isReady = true;
             this.CacheUpdated?.Invoke();
         }
 
         if (this.isRefreshing || !this.playerState.IsPlayerValid) return;
         if (Interlocked.Exchange(ref this.refreshRequested, 0) != 1) return;
 
+        int generation = Volatile.Read(ref this.requestedGeneration);
         List<EnrichedEmote> snapshot;
         try {
             snapshot = this.emoteRepository.GetBaseEmotes().ToList();
@@ -84,20 +91,21 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
 
         this.isRefreshing = true;
         var token = this.cts.Token;
-        this.currentRefreshTask = Task.Run(() => this.ResolveModsInBackground(snapshot, token), token);
+        this.currentRefreshTask = Task.Run(() => this.ResolveModsInBackground(snapshot, generation, token));
     }
 
-    private void ResolveModsInBackground(List<EnrichedEmote> snapshot, CancellationToken token) {
+    private void ResolveModsInBackground(List<EnrichedEmote> snapshot, int generation, CancellationToken token) {
         try {
             foreach (var emote in snapshot) {
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || generation != Volatile.Read(ref this.requestedGeneration)) return;
 
                 var modName = this.modState.GetModNameModifyingEmote(emote.Id);
                 emote.IsModded = !string.IsNullOrEmpty(modName);
                 emote.ModName = modName;
             }
 
-            if (!token.IsCancellationRequested) Interlocked.Exchange(ref this.completedCache, snapshot);
+            bool isCurrentGeneration = !token.IsCancellationRequested && generation == Volatile.Read(ref this.requestedGeneration);
+            if (isCurrentGeneration) Interlocked.Exchange(ref this.completedCache, snapshot);
         }
         catch (Exception ex) {
             this.logger.Error(ex, "[EmoteCacheService] Background emote resolution failed.");
@@ -112,6 +120,7 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
         this.isDisposed = true;
 
         this.cts.Cancel();
+        Interlocked.Exchange(ref this.completedCache, null);
         this.framework.Update -= this.OnFrameworkUpdate;
         this.modState.ModStateChanged -= this.ForceRefresh;
         this.playerState.PlayerStateValid -= this.ForceRefresh;

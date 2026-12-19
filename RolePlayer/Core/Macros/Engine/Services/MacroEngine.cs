@@ -10,6 +10,8 @@ using System;
 using System.Numerics;
 
 public class MacroEngine : IMacroEngine, IDisposable {
+    public const int MaxCallStackDepth = 16;
+
     private IMacroCompiler compiler;
     private IMacroManagementService macroManagementService;
     private ISystemVariableProvider systemVariableProvider;
@@ -18,6 +20,7 @@ public class MacroEngine : IMacroEngine, IDisposable {
     private ILoggerService logger;
 
     private MacroExecutionContext? currentContext;
+    private bool hadLocalPlayerAtStart = false;
 
     public bool IsRunning => this.currentContext != null && this.currentContext.State != MacroExecutionState.Finished && this.currentContext.State != MacroExecutionState.Error;
     public Guid? ExecutingMacroId => this.currentContext?.RootMacroId;
@@ -56,6 +59,7 @@ public class MacroEngine : IMacroEngine, IDisposable {
         };
 
         var player = this.objectTable.LocalPlayer;
+        this.hadLocalPlayerAtStart = player != null && player.Address != nint.Zero;
         if (player != null) this.currentContext.LastKnownPosition = player.Position;
 
         this.systemVariableProvider.HydrateContext(this.currentContext);
@@ -65,14 +69,17 @@ public class MacroEngine : IMacroEngine, IDisposable {
     }
 
     private (MacroCallFrame? Frame, bool Found, string Error) ResolveSubMacro(int commandId) {
+        bool exceedsMaxDepth = this.currentContext != null && this.currentContext.CallStack.Count >= MaxCallStackDepth;
+        if (exceedsMaxDepth) return (null, true, $"Maximum sub-macro recursion depth ({MaxCallStackDepth}) exceeded (Command ID {commandId}).");
+
         var subMacro = this.macroManagementService.GetMacroByCommandId(commandId);
         if (subMacro == null) {
             this.logger.Warning($"Sub-macro with Command ID {commandId} was not found.");
             return (null, false, string.Empty);
         }
 
-        if (this.compiler.TryCompile(subMacro, out var frame, out string error) && frame != null)
-            return (frame, true, string.Empty);
+        bool compiled = this.compiler.TryCompile(subMacro, out var frame, out string error) && frame != null;
+        if (compiled) return (frame, true, string.Empty);
 
         return (null, true, $"Failed to compile sub-macro '{subMacro.Name}' (ID {commandId}): {error}");
     }
@@ -81,12 +88,22 @@ public class MacroEngine : IMacroEngine, IDisposable {
         if (this.currentContext != null) this.currentContext.State = MacroExecutionState.Finished;
         this.framework.Update -= this.OnFrameworkUpdate;
         this.currentContext = null;
+        this.hadLocalPlayerAtStart = false;
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
         if (this.currentContext == null || this.currentContext.State == MacroExecutionState.Finished || this.currentContext.State == MacroExecutionState.Error) {
             this.Stop();
             return;
+        }
+
+        if (this.hadLocalPlayerAtStart) {
+            var livePlayer = this.objectTable.LocalPlayer;
+            if (livePlayer == null || livePlayer.Address == nint.Zero) {
+                this.logger.Warning("[MacroEngine] Local player became unavailable. Stopping running macro.");
+                this.Stop();
+                return;
+            }
         }
 
         this.HandleMovementSuspension();
@@ -117,8 +134,8 @@ public class MacroEngine : IMacroEngine, IDisposable {
 
             try {
                 instruction.Execute(this.currentContext);
-                if (this.currentContext.State == MacroExecutionState.Error && !string.IsNullOrEmpty(this.currentContext.LastErrorMessage))
-                    this.logger.Error($"[MacroEngine] {this.currentContext.LastErrorMessage}");
+                bool hasErrorMsg = this.currentContext.State == MacroExecutionState.Error && !string.IsNullOrEmpty(this.currentContext.LastErrorMessage);
+                if (hasErrorMsg) this.logger.Error($"[MacroEngine] {this.currentContext.LastErrorMessage}");
             }
             catch (Exception ex) {
                 this.logger.Error(ex, "Error executing macro instruction.");
@@ -134,16 +151,16 @@ public class MacroEngine : IMacroEngine, IDisposable {
         }
 
         while (this.currentContext.CallStack.Count > 0 &&
-               this.currentContext.CallStack.Peek().ProgramCounter >= this.currentContext.CallStack.Peek().Instructions.Count)
+               this.currentContext.CallStack.Peek().ProgramCounter >= this.currentContext.CallStack.Peek().Instructions.Count) {
             this.currentContext.CallStack.Pop();
+        }
 
-        if (this.currentContext.CallStack.Count == 0 &&
-            this.currentContext.State == MacroExecutionState.Running &&
-            DateTime.Now >= this.currentContext.ResumeTime)
-            this.currentContext.State = MacroExecutionState.Finished;
+        bool isFinished = this.currentContext.CallStack.Count == 0 &&
+                          this.currentContext.State == MacroExecutionState.Running &&
+                          DateTime.Now >= this.currentContext.ResumeTime;
+        if (isFinished) this.currentContext.State = MacroExecutionState.Finished;
 
-        if (this.currentContext.State == MacroExecutionState.Finished || this.currentContext.State == MacroExecutionState.Error)
-            this.Stop();
+        if (this.currentContext.State == MacroExecutionState.Finished || this.currentContext.State == MacroExecutionState.Error) this.Stop();
     }
 
     private void HandleMovementSuspension() {
@@ -156,16 +173,16 @@ public class MacroEngine : IMacroEngine, IDisposable {
         float distance = Vector3.Distance(currentPos, this.currentContext.LastKnownPosition);
 
         if (distance > 0.05f) {
-            if (this.currentContext.State == MacroExecutionState.Running)
-                this.currentContext.State = MacroExecutionState.Suspended;
+            if (this.currentContext.State == MacroExecutionState.Running) this.currentContext.State = MacroExecutionState.Suspended;
 
             this.currentContext.LastKnownPosition = currentPos;
             this.currentContext.LastMovementTime = DateTime.Now;
+            return;
         }
-        else if (this.currentContext.State == MacroExecutionState.Suspended) {
-            if ((DateTime.Now - this.currentContext.LastMovementTime).TotalSeconds > 0.5)
-                this.currentContext.State = MacroExecutionState.Running;
-        }
+
+        bool shouldResume = this.currentContext.State == MacroExecutionState.Suspended &&
+                            (DateTime.Now - this.currentContext.LastMovementTime).TotalSeconds > 0.5;
+        if (shouldResume) this.currentContext.State = MacroExecutionState.Running;
     }
 
     public void Dispose() => this.Stop();

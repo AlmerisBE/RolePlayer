@@ -7,10 +7,13 @@ using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.UI.Localization.Contracts;
 using RolePlayer.UI.MainWindow.Contracts;
 using System;
-using System.Linq;
 using System.Numerics;
 
 public class StatusBarComponent : IDisposable {
+    private static readonly string OpenEmoteWindowIcon = FontAwesomeIcon.UserFriends.ToIconString();
+    private static readonly string HudVisibleButtonLabel = $"{FontAwesomeIcon.Eye.ToIconString()}##ToggleMiniHudBtn";
+    private static readonly string HudHiddenButtonLabel = $"{FontAwesomeIcon.EyeSlash.ToIconString()}##ToggleMiniHudBtn";
+
     private IEmoteExecutionService executionService;
     private IEmoteCache emoteCache;
     private IContextManagementService contextService;
@@ -19,6 +22,14 @@ public class StatusBarComponent : IDisposable {
 
     private int unlockedEmotesCount = 0;
     private int totalEmotesCount = 0;
+
+    private int cachedUnlockedCount = -1;
+    private int cachedTotalCount = -1;
+    private string? cachedUnlockedTemplate;
+    private string cachedStatsText = string.Empty;
+
+    public int UnlockedEmotesCount => this.unlockedEmotesCount;
+    public int TotalEmotesCount => this.totalEmotesCount;
 
     public StatusBarComponent(
         IEmoteExecutionService executionService,
@@ -41,8 +52,16 @@ public class StatusBarComponent : IDisposable {
         if (!this.emoteCache.IsReady) return;
 
         var emotes = this.emoteCache.GetCachedEmotes();
-        this.totalEmotesCount = emotes.Count;
-        this.unlockedEmotesCount = emotes.Count(e => e.IsUnlocked);
+        int total = emotes.Count;
+        int unlocked = 0;
+
+        for (int i = 0; i < total; i++) {
+            if (emotes[i].IsUnlocked) unlocked++;
+        }
+
+        this.totalEmotesCount = total;
+        this.unlockedEmotesCount = unlocked;
+        this.cachedUnlockedCount = -1;
     }
 
     public void Draw() {
@@ -50,7 +69,7 @@ public class StatusBarComponent : IDisposable {
 
         if (ImGui.BeginChild("StatusBar", new Vector2(0, height), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)) {
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button(FontAwesomeIcon.UserFriends.ToIconString())) this.executionService.OpenNativeEmoteWindow();
+            if (ImGui.Button(OpenEmoteWindowIcon)) this.executionService.OpenNativeEmoteWindow();
             ImGui.PopFont();
 
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("main_status_tooltip_emote"));
@@ -58,11 +77,11 @@ public class StatusBarComponent : IDisposable {
             ImGui.SameLine();
 
             bool hudVisible = this.miniHudToggle.IsHudVisible;
-            var hudIcon = hudVisible ? FontAwesomeIcon.Eye.ToIconString() : FontAwesomeIcon.EyeSlash.ToIconString();
+            string hudButtonLabel = hudVisible ? HudVisibleButtonLabel : HudHiddenButtonLabel;
             if (hudVisible) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.3f, 0.9f, 0.4f, 1.0f));
 
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{hudIcon}##ToggleMiniHudBtn")) this.miniHudToggle.ToggleHud();
+            if (ImGui.Button(hudButtonLabel)) this.miniHudToggle.ToggleHud();
             ImGui.PopFont();
 
             if (hudVisible) ImGui.PopStyleColor();
@@ -73,14 +92,15 @@ public class StatusBarComponent : IDisposable {
             var currentContext = this.contextService.GetCurrentContext();
             ImGui.SetNextItemWidth(150f);
             if (ImGui.BeginCombo("##QuickContextSwitch", currentContext.Name)) {
-                foreach (var ctx in this.contextService.GetAllContexts())
+                foreach (var ctx in this.contextService.GetAllContexts()) {
                     if (ImGui.Selectable(ctx.Name, ctx.Id == currentContext.Id)) this.contextService.SwitchContext(ctx.Id);
+                }
                 ImGui.EndCombo();
             }
 
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("main_status_tooltip_context"));
 
-            var statsText = this.localization.Translate("main_status_unlocked", this.unlockedEmotesCount, this.totalEmotesCount);
+            string statsText = this.GetFormattedStatsText();
             var textSize = ImGui.CalcTextSize(statsText).X + ImGui.GetStyle().WindowPadding.X;
 
             ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - textSize);
@@ -88,6 +108,22 @@ public class StatusBarComponent : IDisposable {
             ImGui.TextUnformatted(statsText);
         }
         ImGui.EndChild();
+    }
+
+    private string GetFormattedStatsText() {
+        string currentTemplate = this.localization.Translate("main_status_unlocked");
+        bool isValid = this.cachedUnlockedCount == this.unlockedEmotesCount &&
+                       this.cachedTotalCount == this.totalEmotesCount &&
+                       string.Equals(this.cachedUnlockedTemplate, currentTemplate, StringComparison.Ordinal);
+
+        if (!isValid) {
+            this.cachedUnlockedCount = this.unlockedEmotesCount;
+            this.cachedTotalCount = this.totalEmotesCount;
+            this.cachedUnlockedTemplate = currentTemplate;
+            this.cachedStatsText = this.localization.Translate("main_status_unlocked", this.unlockedEmotesCount, this.totalEmotesCount);
+        }
+
+        return this.cachedStatsText;
     }
 
     public void Dispose() {

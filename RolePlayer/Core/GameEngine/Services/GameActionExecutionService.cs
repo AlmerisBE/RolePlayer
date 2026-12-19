@@ -40,11 +40,11 @@ public class GameActionExecutionService : IGameActionExecutionService {
     public void RequestBetsChange() => this.BetsChangedRequested?.Invoke();
 
     public string FormatString(string input, GameSessionContext context) {
-        if (string.IsNullOrWhiteSpace(input)) return input;
+        if (string.IsNullOrEmpty(input) || !input.Contains('{')) return input;
 
         string result = input;
 
-        if (context.CurrentEvent != null) {
+        if (context.CurrentEvent != null && result.Contains("{Event.", StringComparison.OrdinalIgnoreCase)) {
             result = result.Replace("{Event.Sender}", context.CurrentEvent.Sender, StringComparison.OrdinalIgnoreCase);
 
             if (context.CurrentEvent is ChatGameEvent chat) {
@@ -56,18 +56,26 @@ public class GameActionExecutionService : IGameActionExecutionService {
                 result = result.Replace("{Event.Arg3}", chat.GetArgument(3), StringComparison.OrdinalIgnoreCase);
             }
             else if (context.CurrentEvent is DiceRollGameEvent dice) {
-                result = result.Replace("{Event.Roll}", dice.Roll.ToString(), StringComparison.OrdinalIgnoreCase);
-                result = result.Replace("{Event.MaxRoll}", dice.MaxRoll.ToString(), StringComparison.OrdinalIgnoreCase);
+                result = result.Replace("{Event.Roll}", dice.Roll.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+                result = result.Replace("{Event.MaxRoll}", dice.MaxRoll.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
             }
         }
 
-        result = result.Replace("{Participants.Count}", context.Participants.Count.ToString(), StringComparison.OrdinalIgnoreCase);
-        result = result.Replace("{Bets.Count}", context.ActiveBets.Count.ToString(), StringComparison.OrdinalIgnoreCase);
-        result = result.Replace("{Bets.Pool}", context.TotalPoolAmount.ToString("N0", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+        if (result.Contains("{Participants.Count}", StringComparison.OrdinalIgnoreCase))
+            result = result.Replace("{Participants.Count}", context.Participants.Count.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
 
-        foreach (var kvp in context.Variables) {
-            if (kvp.Value is List<string>) continue;
-            result = result.Replace($"{{Var.{kvp.Key}}}", kvp.Value?.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        if (result.Contains("{Bets.Count}", StringComparison.OrdinalIgnoreCase))
+            result = result.Replace("{Bets.Count}", context.ActiveBets.Count.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+
+        if (result.Contains("{Bets.Pool}", StringComparison.OrdinalIgnoreCase))
+            result = result.Replace("{Bets.Pool}", context.TotalPoolAmount.ToString("N0", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+
+        if (result.Contains("{Var.", StringComparison.OrdinalIgnoreCase)) {
+            foreach (var kvp in context.Variables) {
+                if (kvp.Key.StartsWith("__", StringComparison.Ordinal)) continue;
+                if (kvp.Value is not (string or ValueType)) continue;
+                result = result.Replace($"{{Var.{kvp.Key}}}", kvp.Value.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         return result;

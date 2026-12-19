@@ -1,20 +1,30 @@
 ﻿namespace RolePlayer.Core.GameEngine.Engines;
 
 using Dalamud.Plugin.Services;
+using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 public class StateMachineEngine : IGameEngine {
+    public const int MaxAutoTransitionsPerCycle = 16;
+
     private IConditionEvaluatorService conditionEvaluator;
     private IGameActionExecutionService actionExecutionService;
     private IFramework framework;
+    private Func<DateTime> utcNowProvider;
 
     private GameSessionConfig? config;
     private GameSessionContext context = new();
     private GameStage? currentStage;
+    private int autoTransitionDepth = 0;
+
+    private string[]? participantsSnapshot;
+    private PlayerBet[]? activeBetsSnapshot;
+    private PayoutRecord[]? lastRoundPayoutsSnapshot;
+    private TimeSpan[] remainingTimersBuffer = Array.Empty<TimeSpan>();
+
     public string CurrentStageDescription => this.currentStage?.GmDescription ?? string.Empty;
 
     private Dictionary<GameModuleConfig, DateTime> activeTimers = new();
@@ -23,31 +33,66 @@ public class StateMachineEngine : IGameEngine {
     public IReadOnlyList<TimeSpan> RemainingTimers {
         get {
             if (!this.IsRunning || this.activeTimers.Count == 0) return Array.Empty<TimeSpan>();
-            var now = DateTime.Now;
-            return this.activeTimers.Values.Select(t => t > now ? t - now : TimeSpan.Zero).ToList();
+
+            int count = this.activeTimers.Count;
+            if (this.remainingTimersBuffer.Length != count) this.remainingTimersBuffer = new TimeSpan[count];
+
+            var nowUtc = this.utcNowProvider();
+            int index = 0;
+            foreach (var targetUtc in this.activeTimers.Values) {
+                this.remainingTimersBuffer[index++] = targetUtc > nowUtc ? targetUtc - nowUtc : TimeSpan.Zero;
+            }
+
+            return this.remainingTimersBuffer;
         }
     }
 
     public string EngineType => "StateMachineEngine";
     public bool IsRunning { get; private set; }
 
-    public IReadOnlyList<string> Participants => this.context.Participants.ToList();
-    public IReadOnlyList<PlayerBet> ActiveBets => this.context.ActiveBets.ToList();
-    public IReadOnlyList<PayoutRecord> LastRoundPayouts => this.context.LastRoundPayouts.ToList();
+    public IReadOnlyList<string> Participants {
+        get {
+            if (this.participantsSnapshot == null)
+                this.participantsSnapshot = this.context.Participants.Count == 0 ? Array.Empty<string>() : this.context.Participants.ToArray();
+            return this.participantsSnapshot;
+        }
+    }
+
+    public IReadOnlyList<PlayerBet> ActiveBets {
+        get {
+            if (this.activeBetsSnapshot == null)
+                this.activeBetsSnapshot = this.context.ActiveBets.Count == 0 ? Array.Empty<PlayerBet>() : this.context.ActiveBets.ToArray();
+            return this.activeBetsSnapshot;
+        }
+    }
+
+    public IReadOnlyList<PayoutRecord> LastRoundPayouts {
+        get {
+            if (this.lastRoundPayoutsSnapshot == null)
+                this.lastRoundPayoutsSnapshot = this.context.LastRoundPayouts.Count == 0 ? Array.Empty<PayoutRecord>() : this.context.LastRoundPayouts.ToArray();
+            return this.lastRoundPayoutsSnapshot;
+        }
+    }
+
     public IReadOnlyDictionary<string, object> Variables => this.context.Variables;
     public string CurrentStageName => this.currentStage?.Name ?? "Unknown";
 
     public string NextManualStageName {
         get {
-            if (this.currentStage == null || this.config?.Game == null) return string.Empty;
+            var stage = this.currentStage;
+            var stages = this.config?.Game?.Stages;
+            if (stage == null || stages == null) return string.Empty;
 
-            var manualTransitions = this.currentStage.Transitions.Where(t => t.TriggerType.Equals("Manual", StringComparison.OrdinalIgnoreCase));
+            for (int i = 0; i < stage.Transitions.Count; i++) {
+                var transition = stage.Transitions[i];
+                if (!transition.TriggerType.Equals("Manual", StringComparison.OrdinalIgnoreCase)) continue;
 
-            foreach (var transition in manualTransitions) {
-                if (string.IsNullOrWhiteSpace(transition.ConditionExpression) || this.conditionEvaluator.Evaluate(transition.ConditionExpression, this.context)) {
-                    var target = this.config.Game.Stages.FirstOrDefault(s => s.Id.Equals(transition.TargetStageId, StringComparison.OrdinalIgnoreCase));
-                    if (target != null) return target.Name;
-                }
+                bool conditionMet = string.IsNullOrWhiteSpace(transition.ConditionExpression) ||
+                                    this.conditionEvaluator.Evaluate(transition.ConditionExpression, this.context);
+                if (!conditionMet) continue;
+
+                var target = FindStageById(stages, transition.TargetStageId);
+                if (target != null) return target.Name;
             }
 
             return string.Empty;
@@ -63,10 +108,23 @@ public class StateMachineEngine : IGameEngine {
     public event Action? StageChanged;
     public event Action<string>? ErrorReported;
 
-    public StateMachineEngine(IConditionEvaluatorService conditionEvaluator, IGameActionExecutionService actionExecutionService, IFramework framework) {
+    [ActivatorUtilitiesConstructor]
+    public StateMachineEngine(
+        IConditionEvaluatorService conditionEvaluator,
+        IGameActionExecutionService actionExecutionService,
+        IFramework framework)
+        : this(conditionEvaluator, actionExecutionService, framework, null) { }
+
+    public StateMachineEngine(
+        IConditionEvaluatorService conditionEvaluator,
+        IGameActionExecutionService actionExecutionService,
+        IFramework framework,
+        Func<DateTime>? utcNowProvider) {
+
         this.conditionEvaluator = conditionEvaluator;
         this.actionExecutionService = actionExecutionService;
         this.framework = framework;
+        this.utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
 
         this.actionExecutionService.BroadcastRequested += this.OnActionBroadcastRequested;
         this.actionExecutionService.StageAdvanceRequested += this.AdvanceStage;
@@ -75,9 +133,24 @@ public class StateMachineEngine : IGameEngine {
         this.actionExecutionService.BetsChangedRequested += this.OnActionBetsChanged;
     }
 
+    private void InvalidateSnapshots() {
+        this.participantsSnapshot = null;
+        this.activeBetsSnapshot = null;
+        this.lastRoundPayoutsSnapshot = null;
+    }
+
     private void OnActionBroadcastRequested(string msg) => this.BroadcastRequested?.Invoke(msg);
-    private void OnActionParticipantsChanged() => this.ParticipantsChanged?.Invoke();
-    private void OnActionBetsChanged() => this.BetsChanged?.Invoke();
+
+    private void OnActionParticipantsChanged() {
+        this.participantsSnapshot = null;
+        this.ParticipantsChanged?.Invoke();
+    }
+
+    private void OnActionBetsChanged() {
+        this.activeBetsSnapshot = null;
+        this.lastRoundPayoutsSnapshot = null;
+        this.BetsChanged?.Invoke();
+    }
 
     public void Initialize(GameSessionConfig config) {
         this.config = config;
@@ -90,6 +163,9 @@ public class StateMachineEngine : IGameEngine {
         this.context.Participants.Clear();
         this.context.ActiveBets.Clear();
         this.context.LastRoundPayouts.Clear();
+        this.context.CurrentEvent = null;
+        this.autoTransitionDepth = 0;
+        this.InvalidateSnapshots();
 
         foreach (var kvp in this.config.Game.InitialVariables) this.context.Variables[kvp.Key] = kvp.Value;
 
@@ -97,7 +173,7 @@ public class StateMachineEngine : IGameEngine {
         this.IsRunning = true;
         this.framework.Update += this.OnFrameworkUpdate;
 
-        this.SetStage(this.config.Game.Stages.First().Id);
+        this.SetStage(this.config.Game.Stages[0].Id);
     }
 
     public void Stop() {
@@ -106,6 +182,9 @@ public class StateMachineEngine : IGameEngine {
         this.framework.Update -= this.OnFrameworkUpdate;
         this.activeTimers.Clear();
         this.expiredTimerBuffer.Clear();
+        this.context.CurrentEvent = null;
+        this.autoTransitionDepth = 0;
+        this.InvalidateSnapshots();
         this.GameFinished?.Invoke();
     }
 
@@ -117,33 +196,43 @@ public class StateMachineEngine : IGameEngine {
     private void OnFrameworkUpdate(IFramework fw) {
         if (!this.IsRunning || this.currentStage == null || this.activeTimers.Count == 0) return;
 
-        var now = DateTime.Now;
+        var originStage = this.currentStage;
+        var nowUtc = this.utcNowProvider();
         this.expiredTimerBuffer.Clear();
 
-        foreach (var kvp in this.activeTimers)
-            if (now >= kvp.Value) this.expiredTimerBuffer.Add(kvp.Key);
+        foreach (var kvp in this.activeTimers) {
+            if (nowUtc >= kvp.Value) this.expiredTimerBuffer.Add(kvp.Key);
+        }
 
         if (this.expiredTimerBuffer.Count == 0) return;
 
         var triggeredModules = this.expiredTimerBuffer.ToArray();
         this.expiredTimerBuffer.Clear();
 
-        foreach (var module in triggeredModules) this.activeTimers.Remove(module);
+        for (int i = 0; i < triggeredModules.Length; i++) this.activeTimers.Remove(triggeredModules[i]);
 
-        foreach (var module in triggeredModules) {
+        for (int i = 0; i < triggeredModules.Length; i++) {
+            var module = triggeredModules[i];
             if (!this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context)) continue;
+
             this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
+            this.InvalidateSnapshots();
+            if (!this.IsRunning || !ReferenceEquals(this.currentStage, originStage)) return;
         }
 
-        this.EvaluateTransitions("Auto");
+        if (this.IsRunning && ReferenceEquals(this.currentStage, originStage)) this.EvaluateTransitions("Auto");
     }
 
     public void AddParticipant(string name) {
         if (string.IsNullOrWhiteSpace(name)) return;
-        if (!this.context.Participants.Contains(name, StringComparer.OrdinalIgnoreCase)) {
-            this.context.Participants.Add(name);
-            this.ParticipantsChanged?.Invoke();
+
+        for (int i = 0; i < this.context.Participants.Count; i++) {
+            if (this.context.Participants[i].Equals(name, StringComparison.OrdinalIgnoreCase)) return;
         }
+
+        this.context.Participants.Add(name);
+        this.participantsSnapshot = null;
+        this.ParticipantsChanged?.Invoke();
     }
 
     public void RemoveParticipant(string name) {
@@ -151,7 +240,10 @@ public class StateMachineEngine : IGameEngine {
         var index = this.context.Participants.FindIndex(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (index >= 0) {
             this.context.Participants.RemoveAt(index);
+            this.participantsSnapshot = null;
             bool removedBets = this.context.ActiveBets.RemoveAll(b => b.PlayerName.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
+            if (removedBets) this.activeBetsSnapshot = null;
+
             this.ParticipantsChanged?.Invoke();
             if (removedBets) this.BetsChanged?.Invoke();
         }
@@ -160,9 +252,15 @@ public class StateMachineEngine : IGameEngine {
     public void AdvanceStage() {
         if (this.currentStage == null) return;
 
-        var manualTransitions = this.currentStage.Transitions.Where(t => t.TriggerType.Equals("Manual", StringComparison.OrdinalIgnoreCase)).ToList();
+        bool hasManualTransition = false;
+        for (int i = 0; i < this.currentStage.Transitions.Count; i++) {
+            if (this.currentStage.Transitions[i].TriggerType.Equals("Manual", StringComparison.OrdinalIgnoreCase)) {
+                hasManualTransition = true;
+                break;
+            }
+        }
 
-        if (manualTransitions.Count == 0) {
+        if (!hasManualTransition) {
             this.ErrorReported?.Invoke("error_no_manual_transition");
             return;
         }
@@ -173,62 +271,121 @@ public class StateMachineEngine : IGameEngine {
     public void ProcessEvent(GameEvent gameEvent) {
         if (!this.IsRunning || this.currentStage == null) return;
 
+        var originStage = this.currentStage;
         this.context.CurrentEvent = gameEvent;
 
-        var triggeredModules = new List<GameModuleConfig>();
+        int moduleCount = originStage.ActiveModules.Count;
+        if (moduleCount > 0) {
+            ulong triggeredMask = 0UL;
+            List<GameModuleConfig>? overflowTriggered = null;
 
-        foreach (var module in this.currentStage.ActiveModules) {
-            if (!this.IsModuleTriggeredByEvent(module, gameEvent)) continue;
+            for (int i = 0; i < moduleCount; i++) {
+                var module = originStage.ActiveModules[i];
+                if (!this.IsModuleTriggeredByEvent(module, gameEvent)) continue;
+                if (!this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context)) continue;
 
-            if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context))
-                triggeredModules.Add(module);
+                if (i < 64) triggeredMask |= 1UL << i;
+                else (overflowTriggered ??= new List<GameModuleConfig>()).Add(module);
+            }
+
+            if (triggeredMask != 0UL) {
+                int bitLimit = Math.Min(moduleCount, 64);
+                for (int i = 0; i < bitLimit; i++) {
+                    if ((triggeredMask & (1UL << i)) == 0UL) continue;
+
+                    this.actionExecutionService.ExecuteAll(originStage.ActiveModules[i].OnTriggerActions, this.context);
+                    this.InvalidateSnapshots();
+                    if (!this.IsRunning || !ReferenceEquals(this.currentStage, originStage)) return;
+                }
+            }
+
+            if (overflowTriggered != null) {
+                for (int i = 0; i < overflowTriggered.Count; i++) {
+                    this.actionExecutionService.ExecuteAll(overflowTriggered[i].OnTriggerActions, this.context);
+                    this.InvalidateSnapshots();
+                    if (!this.IsRunning || !ReferenceEquals(this.currentStage, originStage)) return;
+                }
+            }
         }
 
-        foreach (var module in triggeredModules) this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
-
-        this.EvaluateTransitions("OnEvent");
+        if (this.IsRunning && ReferenceEquals(this.currentStage, originStage)) this.EvaluateTransitions("OnEvent");
     }
 
     private string ResolveStringVariables(string input) {
-        if (string.IsNullOrWhiteSpace(input)) return input;
+        if (string.IsNullOrWhiteSpace(input) || !input.Contains("{Var.", StringComparison.OrdinalIgnoreCase)) return input;
+
         string result = input;
-        foreach (var kvp in this.context.Variables)
-            result = result.Replace($"{{Var.{kvp.Key}}}", kvp.Value?.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        foreach (var kvp in this.context.Variables) {
+            if (kvp.Key.StartsWith("__", StringComparison.Ordinal)) continue;
+            if (kvp.Value is not (string or ValueType)) continue;
+            result = result.Replace($"{{Var.{kvp.Key}}}", kvp.Value.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
         return result;
     }
 
     private void SetStage(string stageId) {
-        var stage = this.config?.Game?.Stages.FirstOrDefault(s => s.Id.Equals(stageId, StringComparison.OrdinalIgnoreCase));
+        var stages = this.config?.Game?.Stages;
+        if (stages == null) return;
+
+        var stage = FindStageById(stages, stageId);
         if (stage == null) return;
 
         this.currentStage = stage;
         this.activeTimers.Clear();
 
-        var timerModules = this.currentStage.ActiveModules.Where(m => m.ModuleType.Equals("TimerListener", StringComparison.OrdinalIgnoreCase));
-        foreach (var mod in timerModules) {
-            if (mod.Parameters.TryGetValue("DurationSeconds", out var durStr)) {
-                string resolvedDur = this.ResolveStringVariables(durStr);
-                if (int.TryParse(resolvedDur, out int duration)) this.activeTimers[mod] = DateTime.Now.AddSeconds(duration);
-            }
+        var nowUtc = this.utcNowProvider();
+        for (int i = 0; i < this.currentStage.ActiveModules.Count; i++) {
+            var mod = this.currentStage.ActiveModules[i];
+            if (!mod.ModuleType.Equals("TimerListener", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!mod.Parameters.TryGetValue("DurationSeconds", out var durStr)) continue;
+
+            string resolvedDur = this.ResolveStringVariables(durStr);
+            if (int.TryParse(resolvedDur, out int duration)) this.activeTimers[mod] = nowUtc.AddSeconds(duration);
         }
 
         this.StageChanged?.Invoke();
         this.actionExecutionService.ExecuteAll(this.currentStage.OnEnterActions, this.context);
-        this.EvaluateTransitions("Auto");
+        this.InvalidateSnapshots();
+        if (!this.IsRunning || !ReferenceEquals(this.currentStage, stage)) return;
+
+        if (this.autoTransitionDepth >= MaxAutoTransitionsPerCycle) {
+            this.ErrorReported?.Invoke("error_max_auto_transitions_exceeded");
+            return;
+        }
+
+        this.autoTransitionDepth++;
+        try {
+            this.EvaluateTransitions("Auto");
+        }
+        finally {
+            this.autoTransitionDepth--;
+        }
     }
 
     private bool EvaluateTransitions(string triggerType) {
-        if (this.currentStage == null) return false;
-        var transitions = this.currentStage.Transitions.Where(t => t.TriggerType.Equals(triggerType, StringComparison.OrdinalIgnoreCase)).ToList();
+        var stage = this.currentStage;
+        if (stage == null) return false;
 
-        foreach (var transition in transitions) {
-            if (string.IsNullOrWhiteSpace(transition.ConditionExpression) || this.conditionEvaluator.Evaluate(transition.ConditionExpression, this.context)) {
+        for (int i = 0; i < stage.Transitions.Count; i++) {
+            var transition = stage.Transitions[i];
+            if (!transition.TriggerType.Equals(triggerType, StringComparison.OrdinalIgnoreCase)) continue;
+
+            bool conditionMet = string.IsNullOrWhiteSpace(transition.ConditionExpression) ||
+                                this.conditionEvaluator.Evaluate(transition.ConditionExpression, this.context);
+            if (conditionMet) {
                 this.SetStage(transition.TargetStageId);
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static GameStage? FindStageById(List<GameStage> stages, string stageId) {
+        for (int i = 0; i < stages.Count; i++) {
+            if (stages[i].Id.Equals(stageId, StringComparison.OrdinalIgnoreCase)) return stages[i];
+        }
+        return null;
     }
 
     private bool IsModuleTriggeredByEvent(GameModuleConfig module, GameEvent gameEvent) {

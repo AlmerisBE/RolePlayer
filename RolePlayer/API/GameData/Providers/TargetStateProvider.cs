@@ -66,6 +66,9 @@ public class TargetStateProvider : ITargetStateProvider {
     }
 
     public string ResolveCurrentTargetName() {
+        var localPlayer = this.objectTable.LocalPlayer;
+        if (localPlayer == null) return string.Empty;
+
         if (this.GetEffectiveTarget() is not ICharacter chara || chara.Name == null) return string.Empty;
 
         string normalized = this.nameNormalizer.Normalize(chara.Name.TextValue);
@@ -73,7 +76,7 @@ public class TargetStateProvider : ITargetStateProvider {
 
         if (chara is IPlayerCharacter playerTarget && !normalized.Contains('@')) {
             uint targetWorldId = this.worldIdReader(playerTarget);
-            uint localWorldId = this.objectTable.LocalPlayer != null ? this.worldIdReader(this.objectTable.LocalPlayer) : 0u;
+            uint localWorldId = this.worldIdReader(localPlayer);
 
             if (targetWorldId != 0 && localWorldId != 0 && targetWorldId != localWorldId) {
                 string worldName = this.worldNameResolver(targetWorldId);

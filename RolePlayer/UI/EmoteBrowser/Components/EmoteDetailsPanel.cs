@@ -5,16 +5,21 @@ using Dalamud.Interface;
 using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Configuration.Models;
 using RolePlayer.Core.Emotes.Contracts;
+using RolePlayer.Core.Emotes.Models;
 using RolePlayer.Core.Macros.Contracts;
 using RolePlayer.Core.MetaData.Contracts;
 using RolePlayer.UI.EmoteBrowser.Contracts;
 using RolePlayer.UI.Input.Components;
 using RolePlayer.UI.Input.Contracts;
 using RolePlayer.UI.Localization.Contracts;
-using System.Linq;
+using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 public class EmoteDetailsPanel {
+    private static readonly string CloseIcon = FontAwesomeIcon.Times.ToIconString();
+    private static readonly string CloseButtonLabel = $"{CloseIcon}##CloseDetails";
+
     private IEmoteSelectionState selectionState;
     private IEmoteDebugService debugService;
     private IEmoteExecutionService executionService;
@@ -26,6 +31,27 @@ public class EmoteDetailsPanel {
     private IMacroManagementService macroService;
     private IHotkeyService hotkeyService;
     private HotkeyAssignerModal hotkeyAssignerModal;
+
+    private readonly List<string> currentTagsBuffer = new();
+    private readonly HashSet<string> currentTagsSet = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> availableTagsBuffer = new();
+
+    private EnrichedEmote? cachedEmoteRef;
+    private uint cachedEmoteId;
+    private bool cachedIsUnlocked;
+    private string? cachedModName;
+    private string? cachedUnlockRequirement;
+    private string? cachedCategoryTemplate;
+
+    private string cachedIdLabel = string.Empty;
+    private string cachedCategoryText = string.Empty;
+    private string cachedUnlockedText = string.Empty;
+    private string cachedUnlockSourceText = string.Empty;
+    private string cachedModifiedByText = string.Empty;
+
+    private KeyCombination? cachedHotkey;
+    private string? cachedHotkeyTemplate;
+    private string cachedHotkeyText = string.Empty;
 
     public EmoteDetailsPanel(
         IEmoteSelectionState selectionState,
@@ -57,9 +83,10 @@ public class EmoteDetailsPanel {
         var emote = this.selectionState.SelectedEmote;
         if (emote == null) return;
 
-        string closeIcon = FontAwesomeIcon.Times.ToIconString();
+        this.EnsureEmoteDisplayCache(emote);
+
         ImGui.PushFont(UiBuilder.IconFont);
-        var closeBtnWidth = ImGui.CalcTextSize(closeIcon).X + ImGui.GetStyle().FramePadding.X * 2;
+        var closeBtnWidth = ImGui.CalcTextSize(CloseIcon).X + ImGui.GetStyle().FramePadding.X * 2;
         ImGui.PopFont();
 
         if (ImGui.BeginTable("HeaderTable", 2)) {
@@ -72,11 +99,11 @@ public class EmoteDetailsPanel {
             ImGui.SetWindowFontScale(1.3f);
             ImGui.TextUnformatted(emote.Name);
             ImGui.SetWindowFontScale(1.0f);
-            ImGui.TextDisabled($"ID: {emote.Id}");
+            ImGui.TextDisabled(this.cachedIdLabel);
 
             ImGui.TableNextColumn();
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{closeIcon}##CloseDetails")) {
+            if (ImGui.Button(CloseButtonLabel)) {
                 this.selectionState.SelectedEmote = null;
                 ImGui.PopFont();
                 ImGui.EndTable();
@@ -92,19 +119,18 @@ public class EmoteDetailsPanel {
         if (ImGui.BeginChild("EmoteDetailsScrollArea")) {
             ImGui.Spacing();
 
-            if (!string.IsNullOrEmpty(emote.Category)) ImGui.Text(this.localization.Translate("browser_details_category", emote.Category));
+            if (!string.IsNullOrEmpty(this.cachedCategoryText)) ImGui.TextUnformatted(this.cachedCategoryText);
 
-            string isUnlockedStr = emote.IsUnlocked ? this.localization.Translate("browser_details_yes") : this.localization.Translate("browser_details_no");
-            ImGui.Text(this.localization.Translate("browser_details_unlocked", isUnlockedStr));
+            ImGui.TextUnformatted(this.cachedUnlockedText);
 
-            if (emote.IsUnlockable && !string.IsNullOrEmpty(emote.UnlockRequirement)) {
+            if (!string.IsNullOrEmpty(this.cachedUnlockSourceText)) {
                 ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.7f, 0.7f, 0.7f, 1.0f));
-                ImGui.TextWrapped(this.localization.Translate("browser_details_unlock_source", emote.UnlockRequirement));
+                ImGui.TextWrapped(this.cachedUnlockSourceText);
                 ImGui.PopStyleColor();
             }
 
-            if (emote.IsModded && !string.IsNullOrEmpty(emote.ModName))
-                ImGui.TextColored(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.localization.Translate("browser_details_modified_by", emote.ModName));
+            if (!string.IsNullOrEmpty(this.cachedModifiedByText))
+                ImGui.TextColored(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.cachedModifiedByText);
 
             ImGui.Spacing();
 
@@ -140,17 +166,22 @@ public class EmoteDetailsPanel {
 
                 ImGui.SetNextItemWidth(-1f);
                 if (ImGui.BeginCombo("##AppendToMacroCombo", this.localization.Translate("browser_ctx_append_macro"))) {
-                    var unlockedMacros = this.macroService.GetMacros().Where(m => !m.IsLocked).ToList();
-                    if (unlockedMacros.Count == 0)
-                        ImGui.Selectable(this.localization.Translate("browser_ctx_no_unlocked_macros"), false, ImGuiSelectableFlags.Disabled);
-                    else {
-                        foreach (var m in unlockedMacros)
-                            if (ImGui.Selectable(m.Name)) this.macroService.AppendToMacro(m.Id, emote.LocalizedCommand);
+                    bool hasAnyUnlocked = false;
+                    foreach (var m in this.macroService.GetMacros()) {
+                        if (m.IsLocked) continue;
+                        hasAnyUnlocked = true;
+                        if (ImGui.Selectable(m.Name)) this.macroService.AppendToMacro(m.Id, emote.LocalizedCommand);
                     }
+
+                    if (!hasAnyUnlocked)
+                        ImGui.Selectable(this.localization.Translate("browser_ctx_no_unlocked_macros"), false, ImGuiSelectableFlags.Disabled);
+
                     ImGui.EndCombo();
                 }
             }
-            else ImGui.TextDisabled(this.localization.Translate("browser_details_not_unlocked"));
+            else {
+                ImGui.TextDisabled(this.localization.Translate("browser_details_not_unlocked"));
+            }
 
             ImGui.Spacing();
             ImGui.Separator();
@@ -159,7 +190,7 @@ public class EmoteDetailsPanel {
             var currentHotkey = this.hotkeyService.GetAssignedKeyForEmote(emote.Id);
 
             if (currentHotkey != null) {
-                ImGui.TextUnformatted(this.localization.Translate("hotkey_current", currentHotkey.ToString()));
+                ImGui.TextUnformatted(this.GetFormattedHotkeyText(currentHotkey));
 
                 if (ImGui.Button(this.localization.Translate("hotkey_assign_title")))
                     this.hotkeyAssignerModal.Open(new ActionReference { Type = ActionType.Emote, EmoteId = emote.Id });
@@ -204,6 +235,55 @@ public class EmoteDetailsPanel {
         ImGui.EndChild();
     }
 
+    private void EnsureEmoteDisplayCache(EnrichedEmote emote) {
+        string currentCategoryTemplate = this.localization.Translate("browser_details_category");
+
+        bool isSameSnapshot = ReferenceEquals(this.cachedEmoteRef, emote) &&
+                              this.cachedEmoteId == emote.Id &&
+                              this.cachedIsUnlocked == emote.IsUnlocked &&
+                              string.Equals(this.cachedModName, emote.ModName, StringComparison.Ordinal) &&
+                              string.Equals(this.cachedUnlockRequirement, emote.UnlockRequirement, StringComparison.Ordinal) &&
+                              string.Equals(this.cachedCategoryTemplate, currentCategoryTemplate, StringComparison.Ordinal);
+
+        if (isSameSnapshot) return;
+
+        this.cachedEmoteRef = emote;
+        this.cachedEmoteId = emote.Id;
+        this.cachedIsUnlocked = emote.IsUnlocked;
+        this.cachedModName = emote.ModName;
+        this.cachedUnlockRequirement = emote.UnlockRequirement;
+        this.cachedCategoryTemplate = currentCategoryTemplate;
+
+        this.cachedIdLabel = $"ID: {emote.Id}";
+        this.cachedCategoryText = !string.IsNullOrEmpty(emote.Category)
+            ? this.localization.Translate("browser_details_category", emote.Category)
+            : string.Empty;
+
+        string unlockedYesNo = emote.IsUnlocked
+            ? this.localization.Translate("browser_details_yes")
+            : this.localization.Translate("browser_details_no");
+        this.cachedUnlockedText = this.localization.Translate("browser_details_unlocked", unlockedYesNo);
+
+        this.cachedUnlockSourceText = emote.IsUnlockable && !string.IsNullOrEmpty(emote.UnlockRequirement)
+            ? this.localization.Translate("browser_details_unlock_source", emote.UnlockRequirement)
+            : string.Empty;
+
+        this.cachedModifiedByText = emote.IsModded && !string.IsNullOrEmpty(emote.ModName)
+            ? this.localization.Translate("browser_details_modified_by", emote.ModName)
+            : string.Empty;
+    }
+
+    private string GetFormattedHotkeyText(KeyCombination hotkey) {
+        string currentTemplate = this.localization.Translate("hotkey_current");
+        if (hotkey.Equals(this.cachedHotkey) && string.Equals(this.cachedHotkeyTemplate, currentTemplate, StringComparison.Ordinal))
+            return this.cachedHotkeyText;
+
+        this.cachedHotkey = hotkey;
+        this.cachedHotkeyTemplate = currentTemplate;
+        this.cachedHotkeyText = this.localization.Translate("hotkey_current", hotkey.ToString());
+        return this.cachedHotkeyText;
+    }
+
     private void DrawStaticHotbarAssignment(uint emoteId) {
         ImGui.TextDisabled(this.localization.Translate("browser_details_static_hotbars"));
 
@@ -211,17 +291,20 @@ public class EmoteDetailsPanel {
         bool hasAnyManualHotbar = false;
         bool hotbarChanged = false;
 
-        foreach (var hotbar in context.Hotbars) {
+        for (int i = 0; i < context.Hotbars.Count; i++) {
+            var hotbar = context.Hotbars[i];
             if (hotbar.PopulationMode != HotbarPopulationMode.Manual) continue;
             hasAnyManualHotbar = true;
 
             bool isInHotbar = hotbar.ManualEmoteIds.Contains(emoteId);
-            if (ImGui.Checkbox($"{hotbar.Name}##hb_{hotbar.Id}", ref isInHotbar)) {
+            ImGui.PushID(i);
+            if (ImGui.Checkbox(hotbar.Name, ref isInHotbar)) {
                 if (isInHotbar) hotbar.ManualEmoteIds.Add(emoteId);
                 else hotbar.ManualEmoteIds.Remove(emoteId);
 
                 hotbarChanged = true;
             }
+            ImGui.PopID();
         }
 
         if (!hasAnyManualHotbar) {
@@ -270,29 +353,38 @@ public class EmoteDetailsPanel {
     private void DrawTagManagement(uint emoteId) {
         ImGui.TextDisabled(this.localization.Translate("browser_details_assigned_tags"));
 
-        var currentTags = this.tagManagementService.GetTagsForEmote(emoteId).ToList();
+        this.currentTagsBuffer.Clear();
+        this.currentTagsSet.Clear();
+        foreach (var tag in this.tagManagementService.GetTagsForEmote(emoteId)) {
+            this.currentTagsBuffer.Add(tag);
+            this.currentTagsSet.Add(tag);
+        }
+
         string? tagToRemove = null;
+        string removeLabel = this.localization.Translate("browser_details_remove");
 
         if (ImGui.BeginTable("TagsTable", 2, ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.RowBg)) {
             ImGui.TableSetupColumn(this.localization.Translate("browser_col_tag"), ImGuiTableColumnFlags.WidthStretch);
             ImGui.TableSetupColumn(this.localization.Translate("browser_col_action"), ImGuiTableColumnFlags.WidthFixed, 60f);
 
-            if (currentTags.Count == 0) {
+            if (this.currentTagsBuffer.Count == 0) {
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 ImGui.TextDisabled(this.localization.Translate("browser_details_no_assigned_tags"));
                 ImGui.TableNextColumn();
             }
 
-            foreach (var tag in currentTags) {
+            for (int i = 0; i < this.currentTagsBuffer.Count; i++) {
+                string tag = this.currentTagsBuffer[i];
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(tag);
 
                 ImGui.TableNextColumn();
-                if (ImGui.Button($"{this.localization.Translate("browser_details_remove")}##{tag}", new Vector2(-1f, 0)))
-                    tagToRemove = tag;
+                ImGui.PushID(i);
+                if (ImGui.Button(removeLabel, new Vector2(-1f, 0))) tagToRemove = tag;
+                ImGui.PopID();
             }
             ImGui.EndTable();
         }
@@ -301,7 +393,11 @@ public class EmoteDetailsPanel {
 
         ImGui.Spacing();
 
-        var availableTags = this.tagManagementService.GetAvailableTags().Except(currentTags).ToList();
+        this.availableTagsBuffer.Clear();
+        foreach (var tag in this.tagManagementService.GetAvailableTags()) {
+            if (!this.currentTagsSet.Contains(tag)) this.availableTagsBuffer.Add(tag);
+        }
+
         string? tagToAdd = null;
 
         if (ImGui.BeginTable("AddTagTable", 1, ImGuiTableFlags.None)) {
@@ -310,10 +406,12 @@ public class EmoteDetailsPanel {
             ImGui.TableNextColumn();
 
             ImGui.SetNextItemWidth(-1f);
-            if (availableTags.Count > 0) {
+            if (this.availableTagsBuffer.Count > 0) {
                 if (ImGui.BeginCombo("##addTagCombo", this.localization.Translate("browser_details_select_tag"))) {
-                    foreach (var tag in availableTags)
+                    for (int i = 0; i < this.availableTagsBuffer.Count; i++) {
+                        string tag = this.availableTagsBuffer[i];
                         if (ImGui.Selectable(tag)) tagToAdd = tag;
+                    }
                     ImGui.EndCombo();
                 }
             }

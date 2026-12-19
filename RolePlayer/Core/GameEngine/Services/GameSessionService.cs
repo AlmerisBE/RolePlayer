@@ -35,7 +35,8 @@ public class GameSessionService : IGameSessionService {
     public IReadOnlyList<string> Participants => this.activeEngine?.Participants ?? Array.Empty<string>();
     public IReadOnlyList<PlayerBet> ActiveBets => this.activeEngine?.ActiveBets ?? Array.Empty<PlayerBet>();
     public IReadOnlyList<PayoutRecord> LastRoundPayouts => this.activeEngine?.LastRoundPayouts ?? Array.Empty<PayoutRecord>();
-    public IReadOnlyDictionary<string, object> SessionVariables => this.activeEngine?.Variables ?? new Dictionary<string, object>();
+    private static readonly IReadOnlyDictionary<string, object> EmptyVariables = new Dictionary<string, object>();
+    public IReadOnlyDictionary<string, object> SessionVariables => this.activeEngine?.Variables ?? EmptyVariables;
     public IReadOnlyList<TimeSpan> RemainingTimers => this.activeEngine?.RemainingTimers ?? Array.Empty<TimeSpan>();
 
     public string CurrentStageName => this.activeEngine?.CurrentStageName ?? string.Empty;
@@ -102,6 +103,8 @@ public class GameSessionService : IGameSessionService {
 
     public void StopSession() {
         if (this.CurrentState == SessionState.Inactive) return;
+
+        this.chatBroadcaster.ClearQueue();
 
         foreach (var watcher in this.eventWatchers) {
             watcher.EventFired -= this.OnGameEventFired;
