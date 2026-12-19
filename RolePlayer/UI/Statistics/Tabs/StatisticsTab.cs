@@ -11,15 +11,68 @@ using RolePlayer.UI.Localization.Contracts;
 using RolePlayer.UI.Statistics.Contracts;
 using RolePlayer.UI.Statistics.Models;
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 
 public class StatisticsTab : IEmoteBrowserTab, IDisposable {
+    private sealed class EmoteRowDisplayCache {
+        public string Name = string.Empty;
+        public bool IsModded;
+        public int PlayCount = -1;
+        public int ShareTenths = -1;
+        public long TotalSeconds = -1;
+        public string ModdedDisplayName = string.Empty;
+        public string ProgressText = string.Empty;
+        public string DurationText = string.Empty;
+    }
+
+    private sealed class ModRowDisplayCache {
+        public int PlayCount = -1;
+        public int ShareTenths = -1;
+        public int DistinctCount = -1;
+        public long TotalSeconds = -1;
+        public string ProgressText = string.Empty;
+        public string DistinctCountText = string.Empty;
+        public string DurationText = string.Empty;
+    }
+
+    private static readonly StatisticsSortMode[] SortModes = Enum.GetValues<StatisticsSortMode>();
+    private static readonly string ResetIcon = FontAwesomeIcon.Trash.ToIconString();
+    private static readonly string ResetButtonLabel = $"{ResetIcon}##ResetStatsBtn";
+    private static readonly string PlayIcon = FontAwesomeIcon.Play.ToIconString();
+    private static readonly string[] RankLabels = BuildRankLabels(512);
+
     private IStatisticsPresenter presenter;
     private IEmoteExecutionService executionService;
     private ITextureProvider textureProvider;
     private ILocalizationService localization;
 
+    private readonly Dictionary<uint, EmoteRowDisplayCache> emoteRowCaches = new();
+    private readonly Dictionary<string, ModRowDisplayCache> modRowCaches = new(StringComparer.OrdinalIgnoreCase);
+
     private bool openResetConfirmation = false;
+
+    private int cachedTotalExecs = -1;
+    private int cachedModdedExecs = -1;
+    private int cachedSessionExecs = -1;
+    private int cachedDistinctEmotes = -1;
+    private int cachedDistinctMods = -1;
+    private string cachedTotalPlaysText = "0";
+    private string cachedModdedPlaysText = "0 (0%)";
+    private string cachedSessionPlaysText = "0";
+    private string cachedUniqueCountsText = "0 / 0";
+
+    private int cachedEmotesTabCount = -1;
+    private string? cachedEmotesTabTitle;
+    private string cachedEmotesSubTabLabel = string.Empty;
+
+    private int cachedModsTabCount = -1;
+    private string? cachedModsTabTitle;
+    private string cachedModsSubTabLabel = string.Empty;
+
+    private string? cachedResetModalRawTitle;
+    private string cachedResetPopupTitle = string.Empty;
 
     public string TabName => this.localization.Translate("stats_tab_name");
     public int SortOrder => 40;
@@ -40,6 +93,11 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
     public void Draw() {
         this.presenter.RefreshLiveDurationsIfActive();
 
+        if (this.presenter.TotalEmoteExecutions == 0 && (this.emoteRowCaches.Count > 0 || this.modRowCaches.Count > 0)) {
+            this.emoteRowCaches.Clear();
+            this.modRowCaches.Clear();
+        }
+
         this.DrawSummaryMetrics();
 
         ImGui.Spacing();
@@ -51,12 +109,12 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
         ImGui.Spacing();
 
         if (ImGui.BeginTabBar("StatisticsViewTabs")) {
-            if (ImGui.BeginTabItem($"{this.localization.Translate("stats_subtab_emotes")} ({this.presenter.FilteredEmotes.Count})###StatsEmotesSubTab")) {
+            if (ImGui.BeginTabItem(this.GetEmotesSubTabLabel())) {
                 this.DrawTopEmotesTable();
                 ImGui.EndTabItem();
             }
 
-            if (ImGui.BeginTabItem($"{this.localization.Translate("stats_subtab_mods")} ({this.presenter.FilteredMods.Count})###StatsModsSubTab")) {
+            if (ImGui.BeginTabItem(this.GetModsSubTabLabel())) {
                 this.DrawTopModsTable();
                 ImGui.EndTabItem();
             }
@@ -70,34 +128,82 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
     private void DrawSummaryMetrics() {
         if (!ImGui.BeginTable("StatsKpiTable", 4, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchSame)) return;
 
+        this.EnsureKpiStringsCached();
+
         ImGui.TableNextRow();
 
         ImGui.TableNextColumn();
         ImGui.TextDisabled(this.localization.Translate("stats_kpi_total_plays"));
-        ImGui.TextUnformatted(this.presenter.TotalEmoteExecutions.ToString());
+        ImGui.TextUnformatted(this.cachedTotalPlaysText);
 
         ImGui.TableNextColumn();
         ImGui.TextDisabled(this.localization.Translate("stats_kpi_modded_plays"));
-        int total = this.presenter.TotalEmoteExecutions;
-        int modded = this.presenter.TotalModdedExecutions;
-        float moddedPct = total > 0 ? (modded * 100f) / total : 0f;
-        ImGui.TextColored(new Vector4(0.30f, 0.88f, 0.42f, 1.0f), $"{modded} ({moddedPct:0.#}%)");
+        ImGui.TextColored(new Vector4(0.30f, 0.88f, 0.42f, 1.0f), this.cachedModdedPlaysText);
 
         ImGui.TableNextColumn();
         ImGui.TextDisabled(this.localization.Translate("stats_kpi_session_plays"));
-        ImGui.TextUnformatted(this.presenter.SessionEmoteExecutions.ToString());
+        ImGui.TextUnformatted(this.cachedSessionPlaysText);
 
         ImGui.TableNextColumn();
         ImGui.TextDisabled(this.localization.Translate("stats_kpi_unique"));
-        ImGui.Text($"{this.presenter.DistinctEmotesUsedCount} / {this.presenter.DistinctModsUsedCount}");
+        ImGui.TextUnformatted(this.cachedUniqueCountsText);
 
         ImGui.EndTable();
     }
 
+    private void EnsureKpiStringsCached() {
+        int total = this.presenter.TotalEmoteExecutions;
+        int modded = this.presenter.TotalModdedExecutions;
+        int session = this.presenter.SessionEmoteExecutions;
+        int distinctEmotes = this.presenter.DistinctEmotesUsedCount;
+        int distinctMods = this.presenter.DistinctModsUsedCount;
+
+        bool isValid = this.cachedTotalExecs == total &&
+                       this.cachedModdedExecs == modded &&
+                       this.cachedSessionExecs == session &&
+                       this.cachedDistinctEmotes == distinctEmotes &&
+                       this.cachedDistinctMods == distinctMods;
+
+        if (isValid) return;
+
+        this.cachedTotalExecs = total;
+        this.cachedModdedExecs = modded;
+        this.cachedSessionExecs = session;
+        this.cachedDistinctEmotes = distinctEmotes;
+        this.cachedDistinctMods = distinctMods;
+
+        float moddedPct = total > 0 ? (modded * 100f) / total : 0f;
+        this.cachedTotalPlaysText = total.ToString(CultureInfo.InvariantCulture);
+        this.cachedModdedPlaysText = $"{modded} ({moddedPct:0.#}%)";
+        this.cachedSessionPlaysText = session.ToString(CultureInfo.InvariantCulture);
+        this.cachedUniqueCountsText = $"{distinctEmotes} / {distinctMods}";
+    }
+
+    private string GetEmotesSubTabLabel() {
+        int count = this.presenter.FilteredEmotes.Count;
+        string title = this.localization.Translate("stats_subtab_emotes");
+        if (this.cachedEmotesTabCount != count || !string.Equals(this.cachedEmotesTabTitle, title, StringComparison.Ordinal)) {
+            this.cachedEmotesTabCount = count;
+            this.cachedEmotesTabTitle = title;
+            this.cachedEmotesSubTabLabel = $"{title} ({count})###StatsEmotesSubTab";
+        }
+        return this.cachedEmotesSubTabLabel;
+    }
+
+    private string GetModsSubTabLabel() {
+        int count = this.presenter.FilteredMods.Count;
+        string title = this.localization.Translate("stats_subtab_mods");
+        if (this.cachedModsTabCount != count || !string.Equals(this.cachedModsTabTitle, title, StringComparison.Ordinal)) {
+            this.cachedModsTabCount = count;
+            this.cachedModsTabTitle = title;
+            this.cachedModsSubTabLabel = $"{title} ({count})###StatsModsSubTab";
+        }
+        return this.cachedModsSubTabLabel;
+    }
+
     private void DrawToolbar() {
-        string resetIcon = FontAwesomeIcon.Trash.ToIconString();
         ImGui.PushFont(UiBuilder.IconFont);
-        float resetBtnWidth = ImGui.CalcTextSize(resetIcon).X + ImGui.GetStyle().FramePadding.X * 2f;
+        float resetBtnWidth = ImGui.CalcTextSize(ResetIcon).X + ImGui.GetStyle().FramePadding.X * 2f;
         ImGui.PopFont();
 
         float sortComboWidth = 140f;
@@ -114,7 +220,8 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
         ImGui.SetNextItemWidth(sortComboWidth);
         string currentSortLabel = this.GetSortModeLabel(this.presenter.SortMode);
         if (ImGui.BeginCombo("##StatsSortCombo", currentSortLabel)) {
-            foreach (StatisticsSortMode mode in Enum.GetValues(typeof(StatisticsSortMode))) {
+            for (int i = 0; i < SortModes.Length; i++) {
+                StatisticsSortMode mode = SortModes[i];
                 if (ImGui.Selectable(this.GetSortModeLabel(mode), this.presenter.SortMode == mode))
                     this.presenter.SortMode = mode;
             }
@@ -126,7 +233,7 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
         ImGui.BeginDisabled(this.presenter.TotalEmoteExecutions == 0);
         ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.75f, 0.20f, 0.20f, 1.0f));
         ImGui.PushFont(UiBuilder.IconFont);
-        if (ImGui.Button($"{resetIcon}##ResetStatsBtn")) this.openResetConfirmation = true;
+        if (ImGui.Button(ResetButtonLabel)) this.openResetConfirmation = true;
         ImGui.PopFont();
         ImGui.PopStyleColor();
         ImGui.EndDisabled();
@@ -173,11 +280,13 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
     }
 
     private void DrawEmoteStatRow(int rank, EmoteUsageSummary item) {
+        var rowCache = this.GetOrUpdateEmoteRowCache(item);
+
         ImGui.TableNextRow(ImGuiTableRowFlags.None, 26f);
 
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(rank.ToString());
+        ImGui.TextDisabled(GetRankLabel(rank));
 
         ImGui.TableNextColumn();
         this.DrawIcon(item.IconId, 22f);
@@ -185,7 +294,7 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
         if (item.IsModded) {
-            ImGui.TextColored(new Vector4(0.25f, 0.85f, 0.35f, 1.0f), $"★ {item.Name}");
+            ImGui.TextColored(new Vector4(0.25f, 0.85f, 0.35f, 1.0f), rowCache.ModdedDisplayName);
             if (ImGui.IsItemHovered() && !string.IsNullOrEmpty(item.ActiveModName))
                 ImGui.SetTooltip($"{item.Command}\n{this.localization.Translate("browser_details_modified_by", item.ActiveModName)}");
         }
@@ -196,21 +305,50 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
         }
 
         ImGui.TableNextColumn();
-        ImGui.ProgressBar(item.UsageShare, new Vector2(-1f, ImGui.GetFrameHeight()), $"{item.PlayCount} ({item.UsageShare * 100f:0.#}%)");
+        ImGui.ProgressBar(item.UsageShare, new Vector2(-1f, ImGui.GetFrameHeight()), rowCache.ProgressText);
 
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(FormatDuration(item.TotalDuration));
+        ImGui.TextDisabled(rowCache.DurationText);
 
         ImGui.TableNextColumn();
         if (item.IsUnlocked && !string.IsNullOrWhiteSpace(item.Command)) {
+            ImGui.PushID((int)item.EmoteId);
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{FontAwesomeIcon.Play.ToIconString()}##StatPlay_{item.EmoteId}", new Vector2(-1f, 0f)))
-                this.executionService.ExecuteEmote(item.EmoteId);
+            if (ImGui.Button(PlayIcon, new Vector2(-1f, 0f))) this.executionService.ExecuteEmote(item.EmoteId);
             ImGui.PopFont();
+            ImGui.PopID();
 
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("browser_ctx_execute"));
         }
+    }
+
+    private EmoteRowDisplayCache GetOrUpdateEmoteRowCache(EmoteUsageSummary item) {
+        if (!this.emoteRowCaches.TryGetValue(item.EmoteId, out var entry)) {
+            entry = new EmoteRowDisplayCache();
+            this.emoteRowCaches[item.EmoteId] = entry;
+        }
+
+        if (entry.IsModded != item.IsModded || !string.Equals(entry.Name, item.Name, StringComparison.Ordinal)) {
+            entry.Name = item.Name;
+            entry.IsModded = item.IsModded;
+            entry.ModdedDisplayName = item.IsModded ? $"★ {item.Name}" : item.Name;
+        }
+
+        int shareTenths = (int)MathF.Round(item.UsageShare * 1000f);
+        if (entry.PlayCount != item.PlayCount || entry.ShareTenths != shareTenths) {
+            entry.PlayCount = item.PlayCount;
+            entry.ShareTenths = shareTenths;
+            entry.ProgressText = $"{item.PlayCount} ({item.UsageShare * 100f:0.#}%)";
+        }
+
+        long totalSeconds = (long)item.TotalDuration.TotalSeconds;
+        if (entry.TotalSeconds != totalSeconds) {
+            entry.TotalSeconds = totalSeconds;
+            entry.DurationText = FormatDuration(item.TotalDuration);
+        }
+
+        return entry;
     }
 
     private void DrawTopModsTable() {
@@ -240,7 +378,7 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
 
             while (clipper.Step()) {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
-                    DrawModStatRow(i + 1, mods[i]);
+                    this.DrawModStatRow(i + 1, mods[i]);
             }
 
             ImGui.EndTable();
@@ -249,27 +387,56 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
         ImGui.EndChild();
     }
 
-    private static void DrawModStatRow(int rank, ModUsageSummary item) {
+    private void DrawModStatRow(int rank, ModUsageSummary item) {
+        var rowCache = this.GetOrUpdateModRowCache(item);
+
         ImGui.TableNextRow(ImGuiTableRowFlags.None, 26f);
 
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(rank.ToString());
+        ImGui.TextDisabled(GetRankLabel(rank));
 
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(new Vector4(0.30f, 0.88f, 0.42f, 1.0f), item.ModName);
 
         ImGui.TableNextColumn();
-        ImGui.ProgressBar(item.UsageShare, new Vector2(-1f, ImGui.GetFrameHeight()), $"{item.PlayCount} ({item.UsageShare * 100f:0.#}%)");
+        ImGui.ProgressBar(item.UsageShare, new Vector2(-1f, ImGui.GetFrameHeight()), rowCache.ProgressText);
 
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted(item.DistinctEmotesCount.ToString());
+        ImGui.TextUnformatted(rowCache.DistinctCountText);
 
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(FormatDuration(item.TotalDuration));
+        ImGui.TextDisabled(rowCache.DurationText);
+    }
+
+    private ModRowDisplayCache GetOrUpdateModRowCache(ModUsageSummary item) {
+        if (!this.modRowCaches.TryGetValue(item.ModName, out var entry)) {
+            entry = new ModRowDisplayCache();
+            this.modRowCaches[item.ModName] = entry;
+        }
+
+        int shareTenths = (int)MathF.Round(item.UsageShare * 1000f);
+        if (entry.PlayCount != item.PlayCount || entry.ShareTenths != shareTenths) {
+            entry.PlayCount = item.PlayCount;
+            entry.ShareTenths = shareTenths;
+            entry.ProgressText = $"{item.PlayCount} ({item.UsageShare * 100f:0.#}%)";
+        }
+
+        if (entry.DistinctCount != item.DistinctEmotesCount) {
+            entry.DistinctCount = item.DistinctEmotesCount;
+            entry.DistinctCountText = item.DistinctEmotesCount.ToString(CultureInfo.InvariantCulture);
+        }
+
+        long totalSeconds = (long)item.TotalDuration.TotalSeconds;
+        if (entry.TotalSeconds != totalSeconds) {
+            entry.TotalSeconds = totalSeconds;
+            entry.DurationText = FormatDuration(item.TotalDuration);
+        }
+
+        return entry;
     }
 
     private void DrawIcon(uint iconId, float size) {
@@ -290,14 +457,18 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
     }
 
     private void DrawResetConfirmationModal() {
-        string popupTitle = $"{this.localization.Translate("stats_reset_modal_title")}###StatsResetModal";
+        string rawTitle = this.localization.Translate("stats_reset_modal_title");
+        if (!string.Equals(this.cachedResetModalRawTitle, rawTitle, StringComparison.Ordinal)) {
+            this.cachedResetModalRawTitle = rawTitle;
+            this.cachedResetPopupTitle = $"{rawTitle}###StatsResetModal";
+        }
 
         if (this.openResetConfirmation) {
-            ImGui.OpenPopup(popupTitle);
+            ImGui.OpenPopup(this.cachedResetPopupTitle);
             this.openResetConfirmation = false;
         }
 
-        if (ImGui.BeginPopupModal(popupTitle, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings)) {
+        if (ImGui.BeginPopupModal(this.cachedResetPopupTitle, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings)) {
             ImGui.TextUnformatted(this.localization.Translate("stats_reset_modal_desc"));
             ImGui.TextColored(new Vector4(0.85f, 0.25f, 0.25f, 1.0f), this.localization.Translate("config_hb_del_warn"));
 
@@ -307,6 +478,8 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
 
             if (ImGui.Button(this.localization.Translate("config_common_yes_delete"), new Vector2(130f, 0f))) {
                 this.presenter.ResetAllStatistics();
+                this.emoteRowCaches.Clear();
+                this.modRowCaches.Clear();
                 ImGui.CloseCurrentPopup();
             }
 
@@ -327,10 +500,20 @@ public class StatisticsTab : IEmoteBrowserTab, IDisposable {
         };
     }
 
-    private static string FormatDuration(TimeSpan duration) {
-        if (duration.TotalHours >= 1.0)
-            return $"{(int)duration.TotalHours}h {duration.Minutes:00}m";
+    public static string FormatDuration(TimeSpan duration) {
+        if (duration.TotalHours >= 1.0) return $"{(int)duration.TotalHours}h {duration.Minutes:00}m";
         return $"{duration.Minutes:00}:{duration.Seconds:00}";
+    }
+
+    private static string GetRankLabel(int oneBasedRank) {
+        if (oneBasedRank >= 1 && oneBasedRank <= RankLabels.Length) return RankLabels[oneBasedRank - 1];
+        return oneBasedRank.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string[] BuildRankLabels(int count) {
+        var labels = new string[count];
+        for (int i = 0; i < count; i++) labels[i] = (i + 1).ToString(CultureInfo.InvariantCulture);
+        return labels;
     }
 
     public void DrawSidePanel() { }

@@ -15,6 +15,10 @@ using System;
 using System.Numerics;
 
 public class TargetEmoteHudWidget : IHudWidget {
+    private static readonly string CopyCommandButtonLabel = $"{FontAwesomeIcon.Copy.ToIconString()}##HudTargetCopyCmd";
+    private static readonly string MimicButtonLabel = $"{FontAwesomeIcon.Play.ToIconString()}##HudTargetMimic";
+    private static readonly string LockIcon = FontAwesomeIcon.Lock.ToIconString();
+
     private ITargetEmoteTracker tracker;
     private IConfigurationService configService;
     private IEmoteExecutionService executionService;
@@ -23,12 +27,24 @@ public class TargetEmoteHudWidget : IHudWidget {
     private ILocalizationService localization;
     private Func<DateTime> utcNowProvider;
 
-    public bool AutoHideWhenIdle => false;
     private ulong cachedTargetIdForDuration = 0;
     private uint cachedEmoteIdForDuration = 0;
     private int lastFormattedSeconds = -1;
     private string cachedDurationText = string.Empty;
 
+    private string? cachedHeaderTargetName;
+    private string? cachedHeaderTemplate;
+    private string cachedTargetHeaderText = string.Empty;
+
+    private TargetEmoteSnapshot? cachedSnapshot;
+    private ClientLanguage cachedLanguage;
+    private string? cachedMimicTemplate;
+    private string? cachedLockedTemplate;
+    private string cachedCommandDisplay = string.Empty;
+    private string cachedMimicTooltip = string.Empty;
+    private string cachedLockedTooltip = string.Empty;
+
+    public bool AutoHideWhenIdle => false;
     public string WidgetId => "target_emote";
     public string DisplayNameKey => "minihud_widget_target_emote";
     public int SortOrder => 20;
@@ -71,6 +87,8 @@ public class TargetEmoteHudWidget : IHudWidget {
             return;
         }
 
+        this.EnsureSnapshotStringsCached(snapshot);
+
         var hudConfig = this.configService.GetConfig().MiniHud;
         bool canMimic = snapshot.IsUnlockedForLocalPlayer && !string.IsNullOrWhiteSpace(snapshot.LocalizedCommand);
 
@@ -79,10 +97,53 @@ public class TargetEmoteHudWidget : IHudWidget {
         ImGui.SameLine();
 
         ImGui.BeginGroup();
-        ImGui.TextColored(new Vector4(0.55f, 0.80f, 0.98f, 0.95f), this.localization.Translate("minihud_target_header", snapshot.TargetName));
+        ImGui.TextColored(new Vector4(0.55f, 0.80f, 0.98f, 0.95f), this.GetTargetHeaderText(snapshot.TargetName));
         this.DrawEmoteNameAndDuration(snapshot, hudConfig.ShowDuration);
         this.DrawCommandAndActions(snapshot, hudConfig.ShowCommand, canMimic, scale);
         ImGui.EndGroup();
+    }
+
+    private string GetTargetHeaderText(string targetName) {
+        string currentTemplate = this.localization.Translate("minihud_target_header");
+        bool isValid = string.Equals(this.cachedHeaderTargetName, targetName, StringComparison.Ordinal) &&
+                       string.Equals(this.cachedHeaderTemplate, currentTemplate, StringComparison.Ordinal);
+
+        if (!isValid) {
+            this.cachedHeaderTargetName = targetName;
+            this.cachedHeaderTemplate = currentTemplate;
+            this.cachedTargetHeaderText = this.localization.Translate("minihud_target_header", targetName);
+        }
+
+        return this.cachedTargetHeaderText;
+    }
+
+    private void EnsureSnapshotStringsCached(TargetEmoteSnapshot snapshot) {
+        ClientLanguage currentLang = this.clientState.ClientLanguage;
+        string mimicTemplate = this.localization.Translate("minihud_tooltip_mimic");
+        string lockedTemplate = this.localization.Translate("browser_details_not_unlocked");
+
+        bool isValid = ReferenceEquals(this.cachedSnapshot, snapshot) &&
+                       this.cachedLanguage == currentLang &&
+                       string.Equals(this.cachedMimicTemplate, mimicTemplate, StringComparison.Ordinal) &&
+                       string.Equals(this.cachedLockedTemplate, lockedTemplate, StringComparison.Ordinal);
+
+        if (isValid) return;
+
+        this.cachedSnapshot = snapshot;
+        this.cachedLanguage = currentLang;
+        this.cachedMimicTemplate = mimicTemplate;
+        this.cachedLockedTemplate = lockedTemplate;
+
+        bool showEnglishAlias = currentLang != ClientLanguage.English &&
+                                !string.IsNullOrEmpty(snapshot.EnglishCommand) &&
+                                !string.Equals(snapshot.EnglishCommand, snapshot.LocalizedCommand, StringComparison.OrdinalIgnoreCase);
+
+        this.cachedCommandDisplay = showEnglishAlias
+            ? $"{snapshot.LocalizedCommand} / {snapshot.EnglishCommand}"
+            : snapshot.LocalizedCommand;
+
+        this.cachedMimicTooltip = $"{snapshot.EmoteName}\n{mimicTemplate}";
+        this.cachedLockedTooltip = this.BuildLockedTooltip(snapshot, lockedTemplate);
     }
 
     private void DrawIdleOrNoTargetPlaceholder(TargetEmoteSnapshot? snapshot, float iconSize) {
@@ -102,7 +163,7 @@ public class TargetEmoteHudWidget : IHudWidget {
             ImGui.TextDisabled(this.localization.Translate("minihud_no_target"));
         }
         else {
-            ImGui.TextColored(new Vector4(0.55f, 0.80f, 0.98f, 0.85f), this.localization.Translate("minihud_target_header", snapshot.TargetName));
+            ImGui.TextColored(new Vector4(0.55f, 0.80f, 0.98f, 0.85f), this.GetTargetHeaderText(snapshot.TargetName));
             ImGui.TextDisabled(this.localization.Translate("minihud_idle"));
         }
         ImGui.EndGroup();
@@ -113,17 +174,9 @@ public class TargetEmoteHudWidget : IHudWidget {
         var size = new Vector2(iconSize, iconSize);
         var drawList = ImGui.GetWindowDrawList();
 
-        bool clicked = false;
-        bool hovered;
-
-        if (canMimic) {
-            clicked = ImGui.InvisibleButton("##HudTargetEmoteIcon", size);
-            hovered = ImGui.IsItemHovered();
-        }
-        else {
-            ImGui.Dummy(size);
-            hovered = ImGui.IsItemHovered();
-        }
+        bool clicked = canMimic && ImGui.InvisibleButton("##HudTargetEmoteIcon", size);
+        if (!canMimic) ImGui.Dummy(size);
+        bool hovered = ImGui.IsItemHovered();
 
         drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.85f)), 4f);
 
@@ -138,17 +191,10 @@ public class TargetEmoteHudWidget : IHudWidget {
 
         drawList.AddRect(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(0.35f, 0.72f, 0.95f, 0.90f)), 4f, ImDrawFlags.None, 1.5f);
 
-        if (hovered && canMimic)
-            drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.18f)), 4f);
+        if (hovered && canMimic) drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.18f)), 4f);
 
         if (clicked) this.executionService.ExecuteEmote(snapshot.EmoteId);
-
-        if (hovered) {
-            string tip = canMimic
-                ? $"{snapshot.EmoteName}\n{this.localization.Translate("minihud_tooltip_mimic")}"
-                : this.BuildLockedTooltip(snapshot);
-            ImGui.SetTooltip(tip);
-        }
+        if (hovered) ImGui.SetTooltip(canMimic ? this.cachedMimicTooltip : this.cachedLockedTooltip);
     }
 
     private void DrawEmoteNameAndDuration(TargetEmoteSnapshot snapshot, bool showDuration) {
@@ -178,21 +224,12 @@ public class TargetEmoteHudWidget : IHudWidget {
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(4f * scale, 1f * scale));
 
         if (showCommand && hasCommand) {
-            bool showEnglishAlias = this.clientState.ClientLanguage != ClientLanguage.English &&
-                                    !string.IsNullOrEmpty(snapshot.EnglishCommand) &&
-                                    !string.Equals(snapshot.EnglishCommand, snapshot.LocalizedCommand, StringComparison.OrdinalIgnoreCase);
-
-            string cmdDisplay = showEnglishAlias
-                ? $"{snapshot.LocalizedCommand} / {snapshot.EnglishCommand}"
-                : snapshot.LocalizedCommand;
-
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled(cmdDisplay);
+            ImGui.TextDisabled(this.cachedCommandDisplay);
             ImGui.SameLine();
 
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{FontAwesomeIcon.Copy.ToIconString()}##HudTargetCopyCmd"))
-                ImGui.SetClipboardText(snapshot.LocalizedCommand);
+            if (ImGui.Button(CopyCommandButtonLabel)) ImGui.SetClipboardText(snapshot.LocalizedCommand);
             ImGui.PopFont();
 
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("browser_ctx_copy"));
@@ -203,8 +240,7 @@ public class TargetEmoteHudWidget : IHudWidget {
             if (drewAnyElement) ImGui.SameLine();
 
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{FontAwesomeIcon.Play.ToIconString()}##HudTargetMimic"))
-                this.executionService.ExecuteEmote(snapshot.EmoteId);
+            if (ImGui.Button(MimicButtonLabel)) this.executionService.ExecuteEmote(snapshot.EmoteId);
             ImGui.PopFont();
 
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("minihud_tooltip_mimic"));
@@ -215,25 +251,21 @@ public class TargetEmoteHudWidget : IHudWidget {
 
             ImGui.AlignTextToFramePadding();
             ImGui.PushFont(UiBuilder.IconFont);
-            ImGui.TextDisabled(FontAwesomeIcon.Lock.ToIconString());
+            ImGui.TextDisabled(LockIcon);
             ImGui.PopFont();
 
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.BuildLockedTooltip(snapshot));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.cachedLockedTooltip);
             drewAnyElement = true;
         }
 
         ImGui.PopStyleVar();
 
-        if (!drewAnyElement && !string.IsNullOrEmpty(snapshot.Category))
-            ImGui.TextDisabled(snapshot.Category);
+        if (!drewAnyElement && !string.IsNullOrEmpty(snapshot.Category)) ImGui.TextDisabled(snapshot.Category);
     }
 
-    private string BuildLockedTooltip(TargetEmoteSnapshot snapshot) {
+    private string BuildLockedTooltip(TargetEmoteSnapshot snapshot, string lockedLine) {
         if (!snapshot.IsUnlockable || snapshot.IsUnlockedForLocalPlayer) return snapshot.EmoteName;
-
-        string lockedLine = this.localization.Translate("browser_details_not_unlocked");
-        if (string.IsNullOrWhiteSpace(snapshot.UnlockRequirement))
-            return $"{snapshot.EmoteName}\n{lockedLine}";
+        if (string.IsNullOrWhiteSpace(snapshot.UnlockRequirement)) return $"{snapshot.EmoteName}\n{lockedLine}";
 
         return $"{snapshot.EmoteName}\n{lockedLine}\n{this.localization.Translate("browser_details_unlock_source", snapshot.UnlockRequirement)}";
     }

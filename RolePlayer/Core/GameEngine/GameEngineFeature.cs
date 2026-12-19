@@ -33,42 +33,38 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IGameEngineFactory, GameEngineFactory>();
         services.AddSingleton<IConditionEvaluatorService, ConditionEvaluatorService>();
 
-        // Action Handlers (Strategy Pattern)
-        services.AddTransient<IGameActionHandler, RegisterPlayerHandler>();
-        services.AddTransient<IGameActionHandler, ClearParticipantsHandler>();
-        services.AddTransient<IGameActionHandler, SetVariableHandler>();
-        services.AddTransient<IGameActionHandler, IncrementVariableHandler>();
-        services.AddTransient<IGameActionHandler, ClearVariablesHandler>();
-        services.AddTransient<IGameActionHandler, BroadcastScoresHandler>();
-        services.AddTransient<IGameActionHandler, EndGameIfScoreReachedHandler>();
-        services.AddTransient<IGameActionHandler, ResolveBlackjackWinnerHandler>();
-        services.AddTransient<IGameActionHandler, EvaluateMinMaxHandler>();
-        services.AddTransient<IGameActionHandler, EvaluateEqualityHandler>();
-        services.AddTransient<IGameActionHandler, EvaluateThresholdHandler>();
-        services.AddTransient<IGameActionHandler, AdvanceTurnHandler>();
-        services.AddTransient<IGameActionHandler, BroadcastMessageHandler>();
-        services.AddTransient<IGameActionHandler, AdvanceStageHandler>();
-        services.AddTransient<IGameActionHandler, StopGameHandler>();
+        // Stateless Action Handlers registered as Singletons
+        services.AddSingleton<IGameActionHandler, RegisterPlayerHandler>();
+        services.AddSingleton<IGameActionHandler, ClearParticipantsHandler>();
+        services.AddSingleton<IGameActionHandler, SetVariableHandler>();
+        services.AddSingleton<IGameActionHandler, IncrementVariableHandler>();
+        services.AddSingleton<IGameActionHandler, ClearVariablesHandler>();
+        services.AddSingleton<IGameActionHandler, BroadcastScoresHandler>();
+        services.AddSingleton<IGameActionHandler, EndGameIfScoreReachedHandler>();
+        services.AddSingleton<IGameActionHandler, ResolveBlackjackWinnerHandler>();
+        services.AddSingleton<IGameActionHandler, EvaluateMinMaxHandler>();
+        services.AddSingleton<IGameActionHandler, EvaluateEqualityHandler>();
+        services.AddSingleton<IGameActionHandler, EvaluateThresholdHandler>();
+        services.AddSingleton<IGameActionHandler, AdvanceTurnHandler>();
+        services.AddSingleton<IGameActionHandler, BroadcastMessageHandler>();
+        services.AddSingleton<IGameActionHandler, AdvanceStageHandler>();
+        services.AddSingleton<IGameActionHandler, StopGameHandler>();
 
-        // Roulette & Emote Slots Handlers
-        services.AddTransient<IGameActionHandler, ResolveRouletteHandler>();
-        services.AddTransient<IGameActionHandler, ResolveSlots777Handler>();
+        // Stateless Casino & Betting Action Handlers registered as Singletons
+        services.AddSingleton<IGameActionHandler, PlaceBetHandler>();
+        services.AddSingleton<IGameActionHandler, ClearBetsHandler>();
+        services.AddSingleton<IGameActionHandler, RollHostDiceHandler>();
+        services.AddSingleton<IGameActionHandler, BroadcastPayoutsHandler>();
+        services.AddSingleton<IGameActionHandler, LoadPersistentVariableHandler>();
+        services.AddSingleton<IGameActionHandler, SavePersistentVariableHandler>();
+        services.AddSingleton<IGameActionHandler, ResolveRouletteHandler>();
+        services.AddSingleton<IGameActionHandler, ResolveSlots777Handler>();
+        services.AddSingleton<IGameActionHandler, ResolveCasinoBlackjackHandler>();
+        services.AddSingleton<IGameActionHandler, InitChocoboDerbyHandler>();
+        services.AddSingleton<IGameActionHandler, AdvanceChocoboDerbyHandler>();
+        services.AddSingleton<IGameActionHandler, ResolveDicePokerHandler>();
 
-        // Casino Blackjack & Chocobo Derby Handlers
-        services.AddTransient<IGameActionHandler, ResolveCasinoBlackjackHandler>();
-        services.AddTransient<IGameActionHandler, InitChocoboDerbyHandler>();
-        services.AddTransient<IGameActionHandler, AdvanceChocoboDerbyHandler>();
-
-        services.AddTransient<IGameActionHandler, ResolveDicePokerHandler>();
-
-        // Casino & Betting Action Handlers
-        services.AddTransient<IGameActionHandler, PlaceBetHandler>();
-        services.AddTransient<IGameActionHandler, ClearBetsHandler>();
-        services.AddTransient<IGameActionHandler, RollHostDiceHandler>();
-        services.AddTransient<IGameActionHandler, BroadcastPayoutsHandler>();
-        services.AddTransient<IGameActionHandler, LoadPersistentVariableHandler>();
-        services.AddTransient<IGameActionHandler, SavePersistentVariableHandler>();
-
+        // Transient per-engine execution bus and engine instance to preserve event isolation
         services.AddTransient<IGameActionExecutionService, GameActionExecutionService>();
         services.AddTransient<StateMachineEngine>();
     }

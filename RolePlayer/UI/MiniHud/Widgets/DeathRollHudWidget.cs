@@ -11,9 +11,27 @@ using System;
 using System.Numerics;
 
 public class DeathRollHudWidget : IHudWidget {
+    private static readonly string DiceIcon = FontAwesomeIcon.Dice.ToIconString();
+    private static readonly string SkullIcon = FontAwesomeIcon.Skull.ToIconString();
+    private static readonly string RestartButtonLabel = $"{FontAwesomeIcon.Redo.ToIconString()}##HudDrRestart";
+    private static readonly string ClearButtonLabel = $"{FontAwesomeIcon.Times.ToIconString()}##HudDrClear";
+
     private IDeathRollService deathRollService;
     private IConfigurationService configService;
     private ILocalizationService localization;
+
+    private int cachedDefaultMax = -1;
+    private string? cachedStartBtnTemplate;
+    private string cachedStartBtnLabel = string.Empty;
+    private string cachedNewAfterLossBtnLabel = string.Empty;
+    private string cachedRestartTooltip = string.Empty;
+
+    private DeathRollSnapshot? cachedSnapshot;
+    private string? cachedRollBtnTemplate;
+    private string cachedHeaderPrimaryText = string.Empty;
+    private string cachedHeaderRangeText = string.Empty;
+    private string cachedRollNextBtnLabel = string.Empty;
+    private string cachedActiveTurnTooltip = string.Empty;
 
     public string WidgetId => "death_roll";
     public string DisplayNameKey => "minihud_widget_deathroll";
@@ -32,6 +50,9 @@ public class DeathRollHudWidget : IHudWidget {
     }
 
     public void Draw(float scale) {
+        int defaultMax = this.deathRollService.DefaultMaxRoll;
+        this.EnsureDefaultMaxStringsCached(defaultMax);
+
         var snapshot = this.deathRollService.CurrentState;
         float badgeSize = MathF.Round(36f * scale);
 
@@ -40,6 +61,7 @@ public class DeathRollHudWidget : IHudWidget {
             return;
         }
 
+        this.EnsureSnapshotStringsCached(snapshot);
         this.DrawBadge(snapshot, badgeSize);
 
         ImGui.SameLine();
@@ -50,9 +72,43 @@ public class DeathRollHudWidget : IHudWidget {
         ImGui.EndGroup();
     }
 
-    private void DrawIdleState(float badgeSize, float scale) {
-        int defaultMax = this.deathRollService.DefaultMaxRoll;
+    private void EnsureDefaultMaxStringsCached(int defaultMax) {
+        string startTemplate = this.localization.Translate("minihud_dr_start_btn");
+        bool isValid = this.cachedDefaultMax == defaultMax &&
+                       string.Equals(this.cachedStartBtnTemplate, startTemplate, StringComparison.Ordinal);
 
+        if (isValid) return;
+
+        this.cachedDefaultMax = defaultMax;
+        this.cachedStartBtnTemplate = startTemplate;
+        this.cachedStartBtnLabel = $"{this.localization.Translate("minihud_dr_start_btn", defaultMax)}##HudDrStartBtn";
+        this.cachedNewAfterLossBtnLabel = $"{this.localization.Translate("minihud_dr_new_btn", defaultMax)}##HudDrNewAfterLoss";
+        this.cachedRestartTooltip = this.localization.Translate("minihud_dr_tooltip_restart", defaultMax);
+    }
+
+    private void EnsureSnapshotStringsCached(DeathRollSnapshot snapshot) {
+        string rollTemplate = this.localization.Translate("minihud_dr_roll_btn");
+        bool isValid = ReferenceEquals(this.cachedSnapshot, snapshot) &&
+                       string.Equals(this.cachedRollBtnTemplate, rollTemplate, StringComparison.Ordinal);
+
+        if (isValid) return;
+
+        this.cachedSnapshot = snapshot;
+        this.cachedRollBtnTemplate = rollTemplate;
+
+        string rollerDisplay = this.ResolveRollerLabel(snapshot);
+        this.cachedHeaderPrimaryText = snapshot.IsGameOver
+            ? this.localization.Translate("minihud_dr_lost", rollerDisplay, snapshot.LastRoll)
+            : $"{rollerDisplay}: {snapshot.LastRoll}";
+
+        this.cachedHeaderRangeText = $"(1-{snapshot.CurrentMaxRoll}) #{snapshot.TurnCount}";
+        this.cachedRollNextBtnLabel = $"{this.localization.Translate("minihud_dr_roll_btn", snapshot.NextRollLimit)}##HudDrRollNext";
+
+        string turnTipKey = !snapshot.IsLastRollerLocalPlayer ? "minihud_dr_tooltip_your_turn" : "minihud_dr_tooltip_waiting";
+        this.cachedActiveTurnTooltip = this.localization.Translate(turnTipKey, snapshot.NextRollLimit);
+    }
+
+    private void DrawIdleState(float badgeSize, float scale) {
         var cursorPos = ImGui.GetCursorScreenPos();
         var size = new Vector2(badgeSize, badgeSize);
         bool badgeClicked = ImGui.InvisibleButton("##HudDrIdleBadge", size);
@@ -62,13 +118,12 @@ public class DeathRollHudWidget : IHudWidget {
         drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(0.08f, 0.08f, 0.08f, 0.75f)), 4f);
         drawList.AddRect(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(0.45f, 0.42f, 0.35f, 0.7f)), 4f, ImDrawFlags.None, 1f);
 
-        if (badgeHovered)
-            drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.14f)), 4f);
+        if (badgeHovered) drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.14f)), 4f);
 
-        DrawCenteredIcon(drawList, cursorPos, size, FontAwesomeIcon.Dice, new Vector4(0.75f, 0.72f, 0.65f, 0.9f));
+        DrawCenteredIcon(drawList, cursorPos, size, DiceIcon, new Vector4(0.75f, 0.72f, 0.65f, 0.9f));
 
         if (badgeClicked) this.deathRollService.StartNewRoll();
-        if (badgeHovered) ImGui.SetTooltip(this.localization.Translate("minihud_dr_tooltip_restart", defaultMax));
+        if (badgeHovered) ImGui.SetTooltip(this.cachedRestartTooltip);
 
         ImGui.SameLine();
 
@@ -76,8 +131,7 @@ public class DeathRollHudWidget : IHudWidget {
         ImGui.TextDisabled(this.localization.Translate("minihud_dr_title"));
 
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6f * scale, 2f * scale));
-        if (ImGui.Button($"{this.localization.Translate("minihud_dr_start_btn", defaultMax)}##HudDrStartBtn"))
-            this.deathRollService.StartNewRoll();
+        if (ImGui.Button(this.cachedStartBtnLabel)) this.deathRollService.StartNewRoll();
         ImGui.PopStyleVar();
         ImGui.EndGroup();
     }
@@ -99,102 +153,70 @@ public class DeathRollHudWidget : IHudWidget {
 
         drawList.AddRect(cursorPos, cursorPos + size, ImGui.GetColorU32(accentColor), 4f, ImDrawFlags.None, 1.5f);
 
-        if (hovered)
-            drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.16f)), 4f);
+        if (hovered) drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.16f)), 4f);
 
-        FontAwesomeIcon icon = snapshot.IsGameOver ? FontAwesomeIcon.Skull : FontAwesomeIcon.Dice;
-        DrawCenteredIcon(drawList, cursorPos, size, icon, accentColor);
+        string iconText = snapshot.IsGameOver ? SkullIcon : DiceIcon;
+        DrawCenteredIcon(drawList, cursorPos, size, iconText, accentColor);
 
         if (clicked) this.deathRollService.RollNext();
-
-        if (hovered) {
-            string tip = snapshot.IsGameOver
-                ? this.localization.Translate("minihud_dr_tooltip_restart", this.deathRollService.DefaultMaxRoll)
-                : (!snapshot.IsLastRollerLocalPlayer
-                    ? this.localization.Translate("minihud_dr_tooltip_your_turn", snapshot.NextRollLimit)
-                    : this.localization.Translate("minihud_dr_tooltip_waiting", snapshot.NextRollLimit));
-            ImGui.SetTooltip(tip);
-        }
+        if (hovered) ImGui.SetTooltip(snapshot.IsGameOver ? this.cachedRestartTooltip : this.cachedActiveTurnTooltip);
     }
 
     private void DrawHeaderLine(DeathRollSnapshot snapshot) {
-        string rollerDisplay = this.ResolveRollerLabel(snapshot);
-
-        if (snapshot.IsGameOver)
-            ImGui.TextColored(new Vector4(0.95f, 0.35f, 0.35f, 1.0f), this.localization.Translate("minihud_dr_lost", rollerDisplay, snapshot.LastRoll));
-        else
-            ImGui.Text($"{rollerDisplay}: {snapshot.LastRoll}");
+        if (snapshot.IsGameOver) ImGui.TextColored(new Vector4(0.95f, 0.35f, 0.35f, 1.0f), this.cachedHeaderPrimaryText);
+        else ImGui.TextUnformatted(this.cachedHeaderPrimaryText);
 
         ImGui.SameLine();
-        ImGui.TextDisabled($"(1-{snapshot.CurrentMaxRoll}) #{snapshot.TurnCount}");
+        ImGui.TextDisabled(this.cachedHeaderRangeText);
     }
 
     private void DrawActionButtons(DeathRollSnapshot snapshot, float scale) {
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6f * scale, 2f * scale));
 
         if (snapshot.IsGameOver) {
-            int defaultMax = this.deathRollService.DefaultMaxRoll;
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.22f, 0.55f, 0.28f, 0.95f));
-            if (ImGui.Button($"{this.localization.Translate("minihud_dr_new_btn", defaultMax)}##HudDrNewAfterLoss"))
-                this.deathRollService.StartNewRoll();
+            if (ImGui.Button(this.cachedNewAfterLossBtnLabel)) this.deathRollService.StartNewRoll();
             ImGui.PopStyleColor();
 
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(this.localization.Translate("minihud_dr_tooltip_restart", defaultMax));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.cachedRestartTooltip);
         }
         else {
             bool isOpponentRoll = !snapshot.IsLastRollerLocalPlayer;
-            if (isOpponentRoll)
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.72f, 0.50f, 0.12f, 0.95f));
+            if (isOpponentRoll) ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.72f, 0.50f, 0.12f, 0.95f));
 
-            if (ImGui.Button($"{this.localization.Translate("minihud_dr_roll_btn", snapshot.NextRollLimit)}##HudDrRollNext"))
-                this.deathRollService.RollNext();
+            if (ImGui.Button(this.cachedRollNextBtnLabel)) this.deathRollService.RollNext();
 
-            if (isOpponentRoll)
-                ImGui.PopStyleColor();
-
-            if (ImGui.IsItemHovered()) {
-                string tipKey = isOpponentRoll ? "minihud_dr_tooltip_your_turn" : "minihud_dr_tooltip_waiting";
-                ImGui.SetTooltip(this.localization.Translate(tipKey, snapshot.NextRollLimit));
-            }
+            if (isOpponentRoll) ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.cachedActiveTurnTooltip);
 
             ImGui.SameLine();
 
-            int defaultMax = this.deathRollService.DefaultMaxRoll;
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{FontAwesomeIcon.Redo.ToIconString()}##HudDrRestart"))
-                this.deathRollService.StartNewRoll();
+            if (ImGui.Button(RestartButtonLabel)) this.deathRollService.StartNewRoll();
             ImGui.PopFont();
 
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(this.localization.Translate("minihud_dr_tooltip_restart", defaultMax));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.cachedRestartTooltip);
         }
 
         ImGui.SameLine();
 
         ImGui.PushFont(UiBuilder.IconFont);
-        if (ImGui.Button($"{FontAwesomeIcon.Times.ToIconString()}##HudDrClear"))
-            this.deathRollService.Reset();
+        if (ImGui.Button(ClearButtonLabel)) this.deathRollService.Reset();
         ImGui.PopFont();
 
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(this.localization.Translate("minihud_dr_tooltip_clear"));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("minihud_dr_tooltip_clear"));
 
         ImGui.PopStyleVar();
     }
 
     private string ResolveRollerLabel(DeathRollSnapshot snapshot) {
-        if (snapshot.IsLastRollerLocalPlayer)
-            return this.localization.Translate("minihud_dr_you");
-
-        if (string.IsNullOrWhiteSpace(snapshot.LastRollerName))
-            return this.localization.Translate("minihud_dr_unknown");
+        if (snapshot.IsLastRollerLocalPlayer) return this.localization.Translate("minihud_dr_you");
+        if (string.IsNullOrWhiteSpace(snapshot.LastRollerName)) return this.localization.Translate("minihud_dr_unknown");
 
         return snapshot.LastRollerName;
     }
 
-    private static void DrawCenteredIcon(ImDrawListPtr drawList, Vector2 topLeft, Vector2 boxSize, FontAwesomeIcon icon, Vector4 color) {
-        string iconText = icon.ToIconString();
+    private static void DrawCenteredIcon(ImDrawListPtr drawList, Vector2 topLeft, Vector2 boxSize, string iconText, Vector4 color) {
         ImGui.PushFont(UiBuilder.IconFont);
         Vector2 textSize = ImGui.CalcTextSize(iconText);
         ImGui.PopFont();

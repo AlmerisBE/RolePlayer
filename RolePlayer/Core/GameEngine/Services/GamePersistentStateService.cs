@@ -10,6 +10,8 @@ using System.IO;
 using System.Text.Json;
 
 public class GamePersistentStateService : IGamePersistentStateService {
+    private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
+
     private IDalamudPluginInterface pluginInterface;
     private ILoggerService logger;
 
@@ -47,9 +49,14 @@ public class GamePersistentStateService : IGamePersistentStateService {
     public void SetValue(string key, string value) {
         if (string.IsNullOrWhiteSpace(key)) return;
 
+        string trimmedKey = key.Trim();
+        string normalizedValue = value ?? string.Empty;
+
         lock (this.syncLock) {
             this.EnsureLoaded();
-            this.store[key.Trim()] = value ?? string.Empty;
+            if (this.store.TryGetValue(trimmedKey, out var existing) && string.Equals(existing, normalizedValue, StringComparison.Ordinal)) return;
+
+            this.store[trimmedKey] = normalizedValue;
             this.PersistToDisk();
         }
     }
@@ -58,30 +65,61 @@ public class GamePersistentStateService : IGamePersistentStateService {
         if (this.isLoaded) return;
         this.isLoaded = true;
 
-        try {
-            if (!File.Exists(this.StorageFilePath)) return;
+        string targetPath = this.StorageFilePath;
+        string tempPath = $"{targetPath}.tmp";
 
-            string json = File.ReadAllText(this.StorageFilePath);
-            var loaded = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-            if (loaded != null)
-                this.store = new Dictionary<string, string>(loaded, StringComparer.OrdinalIgnoreCase);
+        if (this.TryLoadFromFile(targetPath)) return;
+        if (!this.TryLoadFromFile(tempPath)) return;
+
+        try {
+            File.Move(tempPath, targetPath, overwrite: true);
         }
         catch (Exception ex) {
-            this.logger.Error(ex, "[GamePersistentStateService] Failed to load persistent game variables.");
+            this.logger.Warning($"[GamePersistentStateService] Recovered state from temporary file but could not promote it: {ex.Message}");
+        }
+    }
+
+    private bool TryLoadFromFile(string filePath) {
+        if (!File.Exists(filePath)) return false;
+
+        try {
+            string json = File.ReadAllText(filePath);
+            if (string.IsNullOrWhiteSpace(json)) return false;
+
+            var loaded = JsonSerializer.Deserialize<Dictionary<string, string>>(json, SerializerOptions);
+            if (loaded == null) return false;
+
+            this.store = new Dictionary<string, string>(loaded, StringComparer.OrdinalIgnoreCase);
+            return true;
+        }
+        catch (Exception ex) {
+            this.logger.Error(ex, $"[GamePersistentStateService] Failed to load persistent game variables from '{filePath}'.");
+            return false;
         }
     }
 
     private void PersistToDisk() {
-        try {
-            string? directory = Path.GetDirectoryName(this.StorageFilePath);
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-                Directory.CreateDirectory(directory);
+        string targetPath = this.StorageFilePath;
+        string tempPath = $"{targetPath}.tmp";
 
-            string json = JsonSerializer.Serialize(this.store, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(this.StorageFilePath, json);
+        try {
+            string? directory = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
+
+            string json = JsonSerializer.Serialize(this.store, SerializerOptions);
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, targetPath, overwrite: true);
         }
         catch (Exception ex) {
             this.logger.Error(ex, "[GamePersistentStateService] Failed to save persistent game variables.");
+            TryDeleteFileQuietly(tempPath);
         }
+    }
+
+    private static void TryDeleteFileQuietly(string filePath) {
+        try {
+            if (File.Exists(filePath)) File.Delete(filePath);
+        }
+        catch { }
     }
 }

@@ -15,6 +15,10 @@ using System;
 using System.Numerics;
 
 public class ActiveEmoteHudWidget : IHudWidget {
+    private static readonly string SyncIcon = FontAwesomeIcon.Sync.ToIconString();
+    private static readonly string CopyCommandButtonLabel = $"{FontAwesomeIcon.Copy.ToIconString()}##HudCopyCmd";
+    private static readonly string CyclePoseButtonLabel = $"{SyncIcon}##HudCyclePose";
+
     private IActiveEmoteTracker tracker;
     private IConfigurationService configService;
     private IEmoteExecutionService executionService;
@@ -23,11 +27,20 @@ public class ActiveEmoteHudWidget : IHudWidget {
     private ILocalizationService localization;
     private Func<DateTime> utcNowProvider;
 
-    public bool AutoHideWhenIdle => false;
     private uint cachedEmoteIdForDuration = 0;
     private int lastFormattedSeconds = -1;
     private string cachedDurationText = string.Empty;
 
+    private ActiveEmoteSnapshot? cachedSnapshot;
+    private ClientLanguage cachedLanguage;
+    private string? cachedModBadgeTemplate;
+    private string? cachedCposeTemplate;
+    private string cachedModdedTitle = string.Empty;
+    private string cachedModBadgeText = string.Empty;
+    private string cachedCommandDisplay = string.Empty;
+    private string cachedIconTooltip = string.Empty;
+
+    public bool AutoHideWhenIdle => false;
     public string WidgetId => "active_emote";
     public string DisplayNameKey => "minihud_widget_active_emote";
     public int SortOrder => 10;
@@ -70,6 +83,8 @@ public class ActiveEmoteHudWidget : IHudWidget {
             return;
         }
 
+        this.EnsureSnapshotStringsCached(snapshot);
+
         var hudConfig = this.configService.GetConfig().MiniHud;
         this.DrawActiveEmoteIcon(snapshot, iconSize);
 
@@ -79,10 +94,45 @@ public class ActiveEmoteHudWidget : IHudWidget {
         this.DrawTitleLine(snapshot, hudConfig.ShowDuration);
         this.DrawCommandAndActionsLine(snapshot, hudConfig.ShowCommand, scale);
 
-        if (hudConfig.ShowModName && snapshot.IsModded && !string.IsNullOrEmpty(snapshot.ModName))
-            ImGui.TextColored(new Vector4(0.45f, 0.90f, 0.55f, 0.95f), this.localization.Translate("minihud_mod_badge", snapshot.ModName));
+        if (hudConfig.ShowModName && !string.IsNullOrEmpty(this.cachedModBadgeText))
+            ImGui.TextColored(new Vector4(0.45f, 0.90f, 0.55f, 0.95f), this.cachedModBadgeText);
 
         ImGui.EndGroup();
+    }
+
+    private void EnsureSnapshotStringsCached(ActiveEmoteSnapshot snapshot) {
+        ClientLanguage currentLang = this.clientState.ClientLanguage;
+        string modBadgeTemplate = this.localization.Translate("minihud_mod_badge");
+        string cposeTemplate = this.localization.Translate("minihud_tooltip_cpose");
+
+        bool isValid = ReferenceEquals(this.cachedSnapshot, snapshot) &&
+                       this.cachedLanguage == currentLang &&
+                       string.Equals(this.cachedModBadgeTemplate, modBadgeTemplate, StringComparison.Ordinal) &&
+                       string.Equals(this.cachedCposeTemplate, cposeTemplate, StringComparison.Ordinal);
+
+        if (isValid) return;
+
+        this.cachedSnapshot = snapshot;
+        this.cachedLanguage = currentLang;
+        this.cachedModBadgeTemplate = modBadgeTemplate;
+        this.cachedCposeTemplate = cposeTemplate;
+
+        this.cachedModdedTitle = snapshot.IsModded ? $"★ {snapshot.Name}" : snapshot.Name;
+        this.cachedModBadgeText = snapshot.IsModded && !string.IsNullOrEmpty(snapshot.ModName)
+            ? this.localization.Translate("minihud_mod_badge", snapshot.ModName)
+            : string.Empty;
+
+        bool showEnglishAlias = currentLang != ClientLanguage.English &&
+                                !string.IsNullOrEmpty(snapshot.EnglishCommand) &&
+                                !string.Equals(snapshot.EnglishCommand, snapshot.LocalizedCommand, StringComparison.OrdinalIgnoreCase);
+
+        this.cachedCommandDisplay = showEnglishAlias
+            ? $"{snapshot.LocalizedCommand} / {snapshot.EnglishCommand}"
+            : snapshot.LocalizedCommand;
+
+        this.cachedIconTooltip = snapshot.HasVariations
+            ? $"{snapshot.Name}\n{cposeTemplate}"
+            : snapshot.Name;
     }
 
     private void DrawIdlePlaceholder(float iconSize) {
@@ -107,17 +157,9 @@ public class ActiveEmoteHudWidget : IHudWidget {
         var size = new Vector2(iconSize, iconSize);
         var drawList = ImGui.GetWindowDrawList();
 
-        bool clicked = false;
-        bool hovered = false;
-
-        if (snapshot.HasVariations) {
-            clicked = ImGui.InvisibleButton("##HudActiveEmoteIcon", size);
-            hovered = ImGui.IsItemHovered();
-        }
-        else {
-            ImGui.Dummy(size);
-            hovered = ImGui.IsItemHovered();
-        }
+        bool clicked = snapshot.HasVariations && ImGui.InvisibleButton("##HudActiveEmoteIcon", size);
+        if (!snapshot.HasVariations) ImGui.Dummy(size);
+        bool hovered = ImGui.IsItemHovered();
 
         drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.85f)), 4f);
 
@@ -136,32 +178,24 @@ public class ActiveEmoteHudWidget : IHudWidget {
 
         drawList.AddRect(cursorPos, cursorPos + size, ImGui.GetColorU32(borderColor), 4f, ImDrawFlags.None, 1.5f);
 
-        if (hovered && snapshot.HasVariations)
-            drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.18f)), 4f);
+        if (hovered && snapshot.HasVariations) drawList.AddRectFilled(cursorPos, cursorPos + size, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.18f)), 4f);
 
         if (snapshot.HasVariations) {
             ImGui.PushFont(UiBuilder.IconFont);
-            string syncIcon = FontAwesomeIcon.Sync.ToIconString();
-            Vector2 syncSize = ImGui.CalcTextSize(syncIcon);
+            Vector2 syncSize = ImGui.CalcTextSize(SyncIcon);
             ImGui.PopFont();
 
             var syncPos = new Vector2(cursorPos.X + iconSize - syncSize.X - 2f, cursorPos.Y + iconSize - syncSize.Y - 2f);
-            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize(), new Vector2(syncPos.X + 1f, syncPos.Y + 1f), ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 1f)), syncIcon);
-            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize(), syncPos, ImGui.GetColorU32(new Vector4(0.25f, 0.86f, 0.25f, 1f)), syncIcon);
+            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize(), new Vector2(syncPos.X + 1f, syncPos.Y + 1f), ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 1f)), SyncIcon);
+            drawList.AddText(UiBuilder.IconFont, ImGui.GetFontSize(), syncPos, ImGui.GetColorU32(new Vector4(0.25f, 0.86f, 0.25f, 1f)), SyncIcon);
         }
 
         if (clicked) this.executionService.CyclePose();
-
-        if (hovered) {
-            string tip = snapshot.HasVariations
-                ? $"{snapshot.Name}\n{this.localization.Translate("minihud_tooltip_cpose")}"
-                : snapshot.Name;
-            ImGui.SetTooltip(tip);
-        }
+        if (hovered) ImGui.SetTooltip(this.cachedIconTooltip);
     }
 
     private void DrawTitleLine(ActiveEmoteSnapshot snapshot, bool showDuration) {
-        if (snapshot.IsModded) ImGui.TextColored(new Vector4(0.30f, 0.92f, 0.42f, 1.0f), $"★ {snapshot.Name}");
+        if (snapshot.IsModded) ImGui.TextColored(new Vector4(0.30f, 0.92f, 0.42f, 1.0f), this.cachedModdedTitle);
         else ImGui.TextUnformatted(snapshot.Name);
 
         if (!showDuration) return;
@@ -184,21 +218,12 @@ public class ActiveEmoteHudWidget : IHudWidget {
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(4f * scale, 1f * scale));
 
         if (showCommand && hasCommand) {
-            bool showEnglishAlias = this.clientState.ClientLanguage != ClientLanguage.English &&
-                                    !string.IsNullOrEmpty(snapshot.EnglishCommand) &&
-                                    !string.Equals(snapshot.EnglishCommand, snapshot.LocalizedCommand, StringComparison.OrdinalIgnoreCase);
-
-            string cmdDisplay = showEnglishAlias
-                ? $"{snapshot.LocalizedCommand} / {snapshot.EnglishCommand}"
-                : snapshot.LocalizedCommand;
-
             ImGui.AlignTextToFramePadding();
-            ImGui.TextDisabled(cmdDisplay);
+            ImGui.TextDisabled(this.cachedCommandDisplay);
             ImGui.SameLine();
 
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{FontAwesomeIcon.Copy.ToIconString()}##HudCopyCmd"))
-                ImGui.SetClipboardText(snapshot.LocalizedCommand);
+            if (ImGui.Button(CopyCommandButtonLabel)) ImGui.SetClipboardText(snapshot.LocalizedCommand);
             ImGui.PopFont();
 
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("browser_ctx_copy"));
@@ -209,8 +234,7 @@ public class ActiveEmoteHudWidget : IHudWidget {
             if (drewAnyElement) ImGui.SameLine();
 
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"{FontAwesomeIcon.Sync.ToIconString()}##HudCyclePose"))
-                this.executionService.CyclePose();
+            if (ImGui.Button(CyclePoseButtonLabel)) this.executionService.CyclePose();
             ImGui.PopFont();
 
             if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("minihud_tooltip_cpose"));
@@ -219,7 +243,6 @@ public class ActiveEmoteHudWidget : IHudWidget {
 
         ImGui.PopStyleVar();
 
-        if (!drewAnyElement && !string.IsNullOrEmpty(snapshot.Category))
-            ImGui.TextDisabled(snapshot.Category);
+        if (!drewAnyElement && !string.IsNullOrEmpty(snapshot.Category)) ImGui.TextDisabled(snapshot.Category);
     }
 }
