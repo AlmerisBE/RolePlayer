@@ -32,7 +32,7 @@ public class WaitInstruction : IMacroInstruction {
     public WaitInstruction(float delaySeconds) => this.delaySeconds = delaySeconds;
 
     public void Execute(MacroExecutionContext context) {
-        context.ResumeTime = DateTime.Now.AddSeconds(this.delaySeconds);
+        context.ResumeTime = context.UtcNowProvider().AddSeconds(this.delaySeconds);
         context.YieldFrame = true;
     }
 }

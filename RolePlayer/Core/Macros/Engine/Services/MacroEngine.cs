@@ -1,6 +1,7 @@
 ﻿namespace RolePlayer.Core.Macros.Engine.Services;
 
 using Dalamud.Plugin.Services;
+using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.Logging.Contracts;
 using RolePlayer.Core.Macros.Contracts;
 using RolePlayer.Core.Macros.Engine.Contracts;
@@ -18,6 +19,7 @@ public class MacroEngine : IMacroEngine, IDisposable {
     private IFramework framework;
     private IObjectTable objectTable;
     private ILoggerService logger;
+    private Func<DateTime> utcNowProvider;
 
     private MacroExecutionContext? currentContext;
     private bool hadLocalPlayerAtStart = false;
@@ -25,13 +27,24 @@ public class MacroEngine : IMacroEngine, IDisposable {
     public bool IsRunning => this.currentContext != null && this.currentContext.State != MacroExecutionState.Finished && this.currentContext.State != MacroExecutionState.Error;
     public Guid? ExecutingMacroId => this.currentContext?.RootMacroId;
 
+    [ActivatorUtilitiesConstructor]
     public MacroEngine(
         IMacroCompiler compiler,
         IMacroManagementService macroManagementService,
         ISystemVariableProvider systemVariableProvider,
         IFramework framework,
         IObjectTable objectTable,
-        ILoggerService logger) {
+        ILoggerService logger)
+        : this(compiler, macroManagementService, systemVariableProvider, framework, objectTable, logger, null) { }
+
+    public MacroEngine(
+        IMacroCompiler compiler,
+        IMacroManagementService macroManagementService,
+        ISystemVariableProvider systemVariableProvider,
+        IFramework framework,
+        IObjectTable objectTable,
+        ILoggerService logger,
+        Func<DateTime>? utcNowProvider) {
 
         this.compiler = compiler;
         this.macroManagementService = macroManagementService;
@@ -39,6 +52,7 @@ public class MacroEngine : IMacroEngine, IDisposable {
         this.framework = framework;
         this.objectTable = objectTable;
         this.logger = logger;
+        this.utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
     }
 
     public void Play(RoleplayMacro macro) {
@@ -55,6 +69,8 @@ public class MacroEngine : IMacroEngine, IDisposable {
         this.currentContext = new MacroExecutionContext {
             RootMacroId = macro.Id,
             CancelOnMove = true,
+            LastMovementTime = this.utcNowProvider(),
+            UtcNowProvider = this.utcNowProvider,
             SubMacroResolver = this.ResolveSubMacro
         };
 
@@ -109,7 +125,7 @@ public class MacroEngine : IMacroEngine, IDisposable {
         this.HandleMovementSuspension();
 
         if (this.currentContext.State == MacroExecutionState.Suspended) return;
-        if (DateTime.Now < this.currentContext.ResumeTime) return;
+        if (this.utcNowProvider() < this.currentContext.ResumeTime) return;
 
         // Refresh live system variables (target, distance, job) before executing instructions
         this.systemVariableProvider.HydrateContext(this.currentContext);
@@ -117,7 +133,7 @@ public class MacroEngine : IMacroEngine, IDisposable {
         int executionLimit = 10;
         int executed = 0;
 
-        while (this.currentContext.State == MacroExecutionState.Running && DateTime.Now >= this.currentContext.ResumeTime && executed < executionLimit) {
+        while (this.currentContext.State == MacroExecutionState.Running && this.utcNowProvider() >= this.currentContext.ResumeTime && executed < executionLimit) {
             if (this.currentContext.CallStack.Count == 0) {
                 this.currentContext.State = MacroExecutionState.Finished;
                 break;
@@ -157,7 +173,7 @@ public class MacroEngine : IMacroEngine, IDisposable {
 
         bool isFinished = this.currentContext.CallStack.Count == 0 &&
                           this.currentContext.State == MacroExecutionState.Running &&
-                          DateTime.Now >= this.currentContext.ResumeTime;
+                          this.utcNowProvider() >= this.currentContext.ResumeTime;
         if (isFinished) this.currentContext.State = MacroExecutionState.Finished;
 
         if (this.currentContext.State == MacroExecutionState.Finished || this.currentContext.State == MacroExecutionState.Error) this.Stop();
@@ -176,12 +192,12 @@ public class MacroEngine : IMacroEngine, IDisposable {
             if (this.currentContext.State == MacroExecutionState.Running) this.currentContext.State = MacroExecutionState.Suspended;
 
             this.currentContext.LastKnownPosition = currentPos;
-            this.currentContext.LastMovementTime = DateTime.Now;
+            this.currentContext.LastMovementTime = this.utcNowProvider();
             return;
         }
 
         bool shouldResume = this.currentContext.State == MacroExecutionState.Suspended &&
-                            (DateTime.Now - this.currentContext.LastMovementTime).TotalSeconds > 0.5;
+                            (this.utcNowProvider() - this.currentContext.LastMovementTime).TotalSeconds > 0.5;
         if (shouldResume) this.currentContext.State = MacroExecutionState.Running;
     }
 

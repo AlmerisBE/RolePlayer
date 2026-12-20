@@ -1,0 +1,37 @@
+name: CI Build and Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Code Checkout
+        uses: actions/checkout@v4
+
+      - name: .NET 10 Installation
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Download of Dalamud Dependencies
+        run: |
+          Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile latest.zip
+          Expand-Archive -Force latest.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+      - name: Dependencies Restoration
+        run: dotnet restore
+
+      - name: Run of Unit Tests
+        run: dotnet test --configuration Release --no-restore --verbosity normal
+
+      - name: Release Build
+        run: dotnet build --configuration Release --no-restore

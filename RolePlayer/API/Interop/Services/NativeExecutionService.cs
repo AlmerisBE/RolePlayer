@@ -7,6 +7,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Client.UI.Shell;
 using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.API.Interop.Contracts;
+using RolePlayer.Core.Logging.Contracts;
 using System;
 using System.Buffers;
 using System.IO;
@@ -21,6 +22,8 @@ public unsafe partial class NativeExecutionService : INativeExecutionService, ID
     private IClientState? clientState;
     private IObjectTable? objectTable;
     private ICondition? condition;
+    private IFramework? framework;
+    private ILoggerService? logger;
 
     private readonly object executionLock = new();
     private RaptureMacroModule.Macro* executionMacro = null;
@@ -30,6 +33,20 @@ public unsafe partial class NativeExecutionService : INativeExecutionService, ID
     private static partial Regex AutoTranslateTagRegex();
 
     [ActivatorUtilitiesConstructor]
+    public NativeExecutionService(
+        IClientState clientState,
+        IObjectTable objectTable,
+        ICondition condition,
+        IFramework framework,
+        ILoggerService logger) {
+
+        this.clientState = clientState;
+        this.objectTable = objectTable;
+        this.condition = condition;
+        this.framework = framework;
+        this.logger = logger;
+    }
+
     public NativeExecutionService(
         IClientState clientState,
         IObjectTable objectTable,
@@ -54,6 +71,15 @@ public unsafe partial class NativeExecutionService : INativeExecutionService, ID
         if (string.IsNullOrWhiteSpace(commandOrMacroContent)) return;
         if (!this.CanExecuteSafely()) return;
 
+        if (this.framework != null && !this.framework.IsInFrameworkUpdateThread) {
+            _ = this.framework.RunOnFrameworkThread(() => this.ExecuteCore(commandOrMacroContent));
+            return;
+        }
+
+        this.ExecuteCore(commandOrMacroContent);
+    }
+
+    private void ExecuteCore(string commandOrMacroContent) {
         lock (this.executionLock) {
             if (this.isDisposed || !this.CanExecuteSafely()) return;
 
@@ -63,6 +89,9 @@ public unsafe partial class NativeExecutionService : INativeExecutionService, ID
             this.EnsureMacroAllocated();
 
             var lines = commandOrMacroContent.Split(LineSeparators, StringSplitOptions.None);
+            if (lines.Length > MacroLineCapacity)
+                this.logger?.Warning($"[NativeExecutionService] Macro content has {lines.Length} lines; truncating to {MacroLineCapacity} lines.");
+
             this.executionMacro->Name.SetString(string.Empty);
 
             for (int i = 0; i < MacroLineCapacity; i++) {

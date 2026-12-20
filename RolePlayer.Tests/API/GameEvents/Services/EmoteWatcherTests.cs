@@ -1,5 +1,6 @@
 ﻿namespace RolePlayer.Tests.API.GameEvents.Services;
 
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Text.SeStringHandling;
@@ -126,5 +127,48 @@ public class EmoteWatcherTests {
         players.Add(guestPlayer);
         framework.Update += Raise.Event<IFramework.OnUpdateDelegate>(framework);
         Assert.Equal(2, firedEvents.Count);
+    }
+
+    [Fact]
+    public void OnFrameworkUpdate_SkipsScanningDuringAreaTransitions() {
+        var objectTable = Substitute.For<IObjectTable>();
+        var framework = Substitute.For<IFramework>();
+        var normalizer = Substitute.For<IPlayerNameNormalizer>();
+        var dataManager = Substitute.For<IDataManager>();
+        var condition = Substitute.For<ICondition>();
+
+        normalizer.Normalize(Arg.Any<string>()).Returns(ci => ci.Arg<string>());
+        condition[ConditionFlag.BetweenAreas].Returns(true);
+
+        var localPlayer = Substitute.For<IPlayerCharacter>();
+        localPlayer.GameObjectId.Returns(100UL);
+        localPlayer.Name.Returns(new SeString(new TextPayload("Ysaline")));
+        objectTable.LocalPlayer.Returns(localPlayer);
+
+        var players = new List<IGameObject> { localPlayer };
+        objectTable.GetEnumerator().Returns(ci => players.GetEnumerator());
+
+        using var watcher = new EmoteWatcher(
+            objectTable,
+            framework,
+            normalizer,
+            dataManager,
+            chara => 50u,
+            chara => 73u,
+            worldId => "Moogle",
+            condition);
+
+        watcher.RestrictToParticipants = false;
+        watcher.Start();
+
+        var firedEvents = new List<EmoteGameEvent>();
+        watcher.EventFired += e => firedEvents.Add((EmoteGameEvent)e);
+
+        framework.Update += Raise.Event<IFramework.OnUpdateDelegate>(framework);
+        Assert.Empty(firedEvents);
+
+        condition[ConditionFlag.BetweenAreas].Returns(false);
+        framework.Update += Raise.Event<IFramework.OnUpdateDelegate>(framework);
+        Assert.Single(firedEvents);
     }
 }

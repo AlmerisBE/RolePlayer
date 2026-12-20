@@ -5,9 +5,11 @@ using Dalamud.Game.ClientState.Keys;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Configuration.Models;
 using RolePlayer.Core.Emotes.Contracts;
+using RolePlayer.Core.Logging.Contracts;
 using RolePlayer.Core.Macros.Contracts;
 using RolePlayer.UI.Input.Contracts;
 using System;
@@ -21,8 +23,10 @@ public class HotkeyService : IHotkeyService, IDisposable {
     private IEmoteExecutionService emoteExecution;
     private IMacroExecutionService macroExecution;
     private IMacroManagementService macroManagement;
+    private ILoggerService? logger;
 
     private HashSet<VirtualKey> pressedKeys = new();
+    private List<VirtualKey> releasedKeysBuffer = new();
     private Dictionary<uint, KeyCombination> emoteKeyLookup = new();
     private Dictionary<Guid, KeyCombination> macroKeyLookup = new();
     private CharacterProfile? indexedProfile;
@@ -33,13 +37,15 @@ public class HotkeyService : IHotkeyService, IDisposable {
 
     public event Action? OnHotkeyPressed;
 
+    [ActivatorUtilitiesConstructor]
     public HotkeyService(
         IKeyState keyState,
         IDalamudPluginInterface pluginInterface,
         IConfigurationService configService,
         IEmoteExecutionService emoteExecution,
         IMacroExecutionService macroExecution,
-        IMacroManagementService macroManagement) {
+        IMacroManagementService macroManagement,
+        ILoggerService? logger = null) {
 
         this.keyState = keyState;
         this.pluginInterface = pluginInterface;
@@ -47,6 +53,7 @@ public class HotkeyService : IHotkeyService, IDisposable {
         this.emoteExecution = emoteExecution;
         this.macroExecution = macroExecution;
         this.macroManagement = macroManagement;
+        this.logger = logger;
 
         this.configService.ProfileLoaded += this.InvalidateLookupCache;
         this.pluginInterface.UiBuilder.Draw += this.OnDraw;
@@ -150,7 +157,9 @@ public class HotkeyService : IHotkeyService, IDisposable {
                 if (raptureAtkModule != null && raptureAtkModule->AtkModule.IsTextInputActive()) return true;
             }
         }
-        catch { }
+        catch (Exception ex) {
+            this.logger?.Verbose($"[HotkeyService] Failed to inspect native text input focus: {ex.Message}");
+        }
 
         return false;
     }
@@ -207,14 +216,26 @@ public class HotkeyService : IHotkeyService, IDisposable {
         if (action.Type == ActionType.Emote)
             this.emoteExecution.ExecuteEmote(action.EmoteId);
         else if (action.Type == ActionType.Macro) {
-            var macro = this.macroManagement.GetMacros().FirstOrDefault(m => m.Id == action.MacroId);
-            if (macro != null) this.macroExecution.Execute(macro);
+            foreach (var macro in this.macroManagement.GetMacros()) {
+                if (macro.Id == action.MacroId) {
+                    this.macroExecution.Execute(macro);
+                    break;
+                }
+            }
         }
     }
 
     private void CleanupPressedKeys() {
         if (this.pressedKeys.Count == 0) return;
-        this.pressedKeys.RemoveWhere(key => !this.keyState[key]);
+
+        this.releasedKeysBuffer.Clear();
+        foreach (var key in this.pressedKeys)
+            if (!this.keyState[key]) this.releasedKeysBuffer.Add(key);
+
+        for (int i = 0; i < this.releasedKeysBuffer.Count; i++)
+            this.pressedKeys.Remove(this.releasedKeysBuffer[i]);
+
+        this.releasedKeysBuffer.Clear();
     }
 
     public void Dispose() {

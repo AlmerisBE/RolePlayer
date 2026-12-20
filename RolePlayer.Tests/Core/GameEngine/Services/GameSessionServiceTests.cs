@@ -64,4 +64,27 @@ public class GameSessionServiceTests {
         mockEngine.Received(1).Stop();
         mockEngine.Received(1).Dispose();
     }
+
+    [Fact]
+    public void OnGameFinished_NotifiesOnceAndAllowsStartingANewSession() {
+        using var service = this.CreateService(out var mockEngine);
+        var config = new GameSessionConfig {
+            Game = new GameDefinition { Name = "Test Game" },
+            ListeningChannels = new HashSet<GameChatChannel> { GameChatChannel.Say }
+        };
+
+        service.StartSession(config);
+
+        int stateChangedCount = 0;
+        service.SessionStateChanged += () => stateChangedCount++;
+
+        mockEngine.GameFinished += Raise.Event<System.Action>();
+
+        Assert.Equal(SessionState.Finished, service.CurrentState);
+        Assert.Equal(1, stateChangedCount);
+
+        bool restarted = service.StartSession(config);
+        Assert.True(restarted);
+        Assert.Equal(SessionState.WaitingForPlayers, service.CurrentState);
+    }
 }
