@@ -6,6 +6,8 @@
 		<PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
 		<IsPackable>false</IsPackable>
 		<TargetFramework>net10.0-windows</TargetFramework>
+		<Nullable>enable</Nullable>
+		<AnalysisLevel>latest</AnalysisLevel>
 		<Platforms>x64</Platforms>
 		<PlatformTarget>x64</PlatformTarget>
 	</PropertyGroup>
@@ -19,17 +21,4 @@
 		<EmbeddedResource Include="UI\**\Resources\*.json" />
 	</ItemGroup>
 
-	<ItemGroup>
-	  <Folder Include="UI\MiniHud\Resources\" />
-	</ItemGroup>
 </Project>
-
-
-
-
-
-
-
-
-
-

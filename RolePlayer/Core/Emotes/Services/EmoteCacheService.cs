@@ -107,8 +107,14 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
             bool isCurrentGeneration = !token.IsCancellationRequested && generation == Volatile.Read(ref this.requestedGeneration);
             if (isCurrentGeneration) Interlocked.Exchange(ref this.completedCache, snapshot);
         }
+        catch (OperationCanceledException) {
+            // Expected during plugin disposal
+        }
+        catch (ObjectDisposedException) {
+            // Expected during plugin disposal
+        }
         catch (Exception ex) {
-            this.logger.Error(ex, "[EmoteCacheService] Background emote resolution failed.");
+            if (!this.isDisposed) this.logger.Error(ex, "[EmoteCacheService] Background emote resolution failed.");
         }
         finally {
             this.isRefreshing = false;
@@ -119,12 +125,28 @@ public class EmoteCacheService : IEmoteCache, IDisposable {
         if (this.isDisposed) return;
         this.isDisposed = true;
 
-        this.cts.Cancel();
-        Interlocked.Exchange(ref this.completedCache, null);
         this.framework.Update -= this.OnFrameworkUpdate;
         this.modState.ModStateChanged -= this.ForceRefresh;
         this.playerState.PlayerStateValid -= this.ForceRefresh;
         this.unlockSourceProvider.SourcesUpdated -= this.ForceRefresh;
-        this.cts.Dispose();
+        Interlocked.Exchange(ref this.completedCache, null);
+
+        var ctsToDispose = this.cts;
+        try {
+            ctsToDispose.Cancel();
+        }
+        catch (ObjectDisposedException) { }
+
+        var pendingTask = this.currentRefreshTask;
+        if (pendingTask == null || pendingTask.IsCompleted) {
+            ctsToDispose.Dispose();
+        }
+        else {
+            _ = pendingTask.ContinueWith(
+                _ => ctsToDispose.Dispose(),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 }

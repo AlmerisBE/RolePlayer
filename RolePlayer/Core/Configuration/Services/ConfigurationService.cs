@@ -7,6 +7,7 @@ using Dalamud.Plugin.Services;
 using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Configuration.Models;
+using RolePlayer.Core.Logging.Contracts;
 using System;
 using System.Collections.Generic;
 
@@ -15,6 +16,7 @@ public class ConfigurationService : IConfigurationService, IDisposable {
     private IObjectTable objectTable;
     private IFramework framework;
     private ICondition condition;
+    private ILoggerService? logger;
     private Func<IPlayerCharacter, uint> worldIdResolver;
 
     private PluginConfiguration config;
@@ -34,21 +36,31 @@ public class ConfigurationService : IConfigurationService, IDisposable {
         IDalamudPluginInterface pluginInterface,
         IObjectTable objectTable,
         IFramework framework,
+        ICondition condition,
+        ILoggerService logger)
+        : this(pluginInterface, objectTable, framework, condition, p => p.HomeWorld.RowId, logger) { }
+
+    public ConfigurationService(
+        IDalamudPluginInterface pluginInterface,
+        IObjectTable objectTable,
+        IFramework framework,
         ICondition condition)
-        : this(pluginInterface, objectTable, framework, condition, p => p.HomeWorld.RowId) { }
+        : this(pluginInterface, objectTable, framework, condition, p => p.HomeWorld.RowId, null) { }
 
     public ConfigurationService(
         IDalamudPluginInterface pluginInterface,
         IObjectTable objectTable,
         IFramework framework,
         ICondition condition,
-        Func<IPlayerCharacter, uint> worldIdResolver) {
+        Func<IPlayerCharacter, uint> worldIdResolver,
+        ILoggerService? logger = null) {
 
         this.pluginInterface = pluginInterface;
         this.objectTable = objectTable;
         this.framework = framework;
         this.condition = condition;
         this.worldIdResolver = worldIdResolver;
+        this.logger = logger;
 
         this.config = this.pluginInterface.GetPluginConfig() as PluginConfiguration ?? new PluginConfiguration();
         if (this.config.Profiles == null) this.config.Profiles = new Dictionary<string, CharacterProfile>();
@@ -99,7 +111,8 @@ public class ConfigurationService : IConfigurationService, IDisposable {
                 this.ProfileLoaded?.Invoke();
             }
         }
-        catch (Exception) {
+        catch (Exception ex) {
+            this.logger?.Verbose($"[ConfigurationService] Failed to resolve local player identity: {ex.Message}");
             this.ResetActiveIdentity();
         }
     }

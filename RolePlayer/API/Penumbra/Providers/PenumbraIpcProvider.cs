@@ -123,17 +123,17 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
         if (this.isDisposed) return;
 
         long nowTick = this.tickProvider();
-        bool withinBurst = this.lastImmediateRefreshTick != long.MinValue && (nowTick - this.lastImmediateRefreshTick) < BurstWindowMs;
-
-        if (withinBurst) {
-            lock (this.stateLock) {
+        lock (this.stateLock) {
+            bool withinBurst = this.lastImmediateRefreshTick != long.MinValue && (nowTick - this.lastImmediateRefreshTick) < BurstWindowMs;
+            if (withinBurst) {
                 this.debounceFrameCounter = 0;
                 Interlocked.Exchange(ref this.pendingDebouncedRefresh, 1);
+                return;
             }
-            return;
+
+            this.lastImmediateRefreshTick = nowTick;
         }
 
-        this.lastImmediateRefreshTick = nowTick;
         this.logger.Debug($"[PenumbraIpcProvider] ModSettingChanged event detected (Type: {type}, Mod: {modDirectory}). Updating cache and triggering UI refresh.");
         this.UpdateModCache();
         this.TriggerRefresh();
@@ -164,7 +164,7 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
             }
 
             if (shouldFlush) {
-                this.lastImmediateRefreshTick = this.tickProvider();
+                lock (this.stateLock) this.lastImmediateRefreshTick = this.tickProvider();
                 this.UpdateModCache();
                 this.TriggerRefresh();
                 return;
@@ -267,16 +267,18 @@ public class PenumbraIpcProvider : IEmoteModState, IDisposable {
         foreach (var gamePath in gamePaths) {
             if (string.IsNullOrEmpty(gamePath)) continue;
 
+            string? resolvedPath;
             try {
-                var resolvedPath = this.resolvePlayerPathSubscriber.InvokeFunc(gamePath);
-
-                if (resolvedPath != null && !resolvedPath.Equals(gamePath, StringComparison.OrdinalIgnoreCase))
-                    return ExtractModNameFromPath(resolvedPath, snapshot);
+                resolvedPath = this.resolvePlayerPathSubscriber.InvokeFunc(gamePath);
             }
-            catch {
+            catch (Exception ex) {
+                this.logger.Verbose($"[PenumbraIpcProvider] IPC path resolution failed for '{gamePath}': {ex.Message}");
                 this.isPenumbraAvailable = false;
                 return string.Empty;
             }
+
+            if (resolvedPath != null && !resolvedPath.Equals(gamePath, StringComparison.OrdinalIgnoreCase))
+                return ExtractModNameFromPath(resolvedPath, snapshot);
         }
 
         return string.Empty;

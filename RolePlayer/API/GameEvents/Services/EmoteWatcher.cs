@@ -1,5 +1,6 @@
 ﻿namespace RolePlayer.API.GameEvents.Services;
 
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -18,6 +19,7 @@ public class EmoteWatcher : IGameEventWatcher {
     private IFramework framework;
     private IPlayerNameNormalizer nameNormalizer;
     private IDataManager dataManager;
+    private ICondition? condition;
     private Func<IPlayerCharacter, uint> emoteIdReader;
     private Func<IPlayerCharacter, uint> worldIdReader;
     private Func<uint, string> worldNameResolver;
@@ -38,8 +40,16 @@ public class EmoteWatcher : IGameEventWatcher {
         IObjectTable objectTable,
         IFramework framework,
         IPlayerNameNormalizer nameNormalizer,
+        IDataManager dataManager,
+        ICondition condition)
+        : this(objectTable, framework, nameNormalizer, dataManager, ReadNativeEmoteId, null, null, condition) { }
+
+    public EmoteWatcher(
+        IObjectTable objectTable,
+        IFramework framework,
+        IPlayerNameNormalizer nameNormalizer,
         IDataManager dataManager)
-        : this(objectTable, framework, nameNormalizer, dataManager, ReadNativeEmoteId, null, null) { }
+        : this(objectTable, framework, nameNormalizer, dataManager, ReadNativeEmoteId, null, null, null) { }
 
     public EmoteWatcher(
         IObjectTable objectTable,
@@ -48,12 +58,14 @@ public class EmoteWatcher : IGameEventWatcher {
         IDataManager dataManager,
         Func<IPlayerCharacter, uint> emoteIdReader,
         Func<IPlayerCharacter, uint>? worldIdReader = null,
-        Func<uint, string>? worldNameResolver = null) {
+        Func<uint, string>? worldNameResolver = null,
+        ICondition? condition = null) {
 
         this.objectTable = objectTable;
         this.framework = framework;
         this.nameNormalizer = nameNormalizer;
         this.dataManager = dataManager;
+        this.condition = condition;
         this.emoteIdReader = emoteIdReader;
         this.worldIdReader = worldIdReader ?? ReadNativeWorldId;
         this.worldNameResolver = worldNameResolver ?? this.ResolveLuminaWorldName;
@@ -85,6 +97,13 @@ public class EmoteWatcher : IGameEventWatcher {
     }
 
     private void OnFrameworkUpdate(IFramework fw) {
+        if (this.condition != null &&
+            (this.condition[ConditionFlag.BetweenAreas] ||
+             this.condition[ConditionFlag.BetweenAreas51] ||
+             this.condition[ConditionFlag.LoggingOut])) {
+            return;
+        }
+
         var localPlayer = this.objectTable.LocalPlayer;
         if (localPlayer == null) return;
 

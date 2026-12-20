@@ -15,11 +15,12 @@ public class MacroExecutionContext {
     public DateTime ResumeTime { get; set; } = DateTime.MinValue;
     public bool CancelOnMove { get; set; }
     public Vector3 LastKnownPosition { get; set; }
-    public DateTime LastMovementTime { get; set; } = DateTime.Now;
+    public DateTime LastMovementTime { get; set; } = DateTime.UtcNow;
 
     public bool? LastConditionResult { get; set; }
     public bool YieldFrame { get; set; }
     public string LastErrorMessage { get; set; } = string.Empty;
 
+    public Func<DateTime> UtcNowProvider { get; init; } = static () => DateTime.UtcNow;
     public Func<int, (MacroCallFrame? Frame, bool Found, string Error)>? SubMacroResolver { get; init; }
 }

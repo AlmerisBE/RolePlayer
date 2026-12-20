@@ -54,7 +54,7 @@ public class GameSessionService : IGameSessionService {
     }
 
     public bool StartSession(GameSessionConfig config) {
-        if (this.CurrentState != SessionState.Inactive) {
+        if (this.CurrentState != SessionState.Inactive && this.CurrentState != SessionState.Finished) {
             this.logger.Warning("Attempted to start a game session while another is already active.");
             return false;
         }
@@ -78,32 +78,42 @@ public class GameSessionService : IGameSessionService {
         this.CurrentConfig = config;
         this.CurrentState = SessionState.WaitingForPlayers;
 
-        this.activeEngine.GameFinished += this.OnGameFinished;
-        this.activeEngine.BroadcastRequested += this.OnBroadcastRequested;
-        this.activeEngine.ParticipantsChanged += this.OnParticipantsChanged;
-        this.activeEngine.BetsChanged += this.OnBetsChanged;
-        this.activeEngine.ErrorReported += this.OnErrorReported;
-        this.activeEngine.Initialize(config);
+        try {
+            this.activeEngine.GameFinished += this.OnGameFinished;
+            this.activeEngine.BroadcastRequested += this.OnBroadcastRequested;
+            this.activeEngine.ParticipantsChanged += this.OnParticipantsChanged;
+            this.activeEngine.BetsChanged += this.OnBetsChanged;
+            this.activeEngine.ErrorReported += this.OnErrorReported;
+            this.activeEngine.Initialize(config);
 
-        foreach (var watcher in this.eventWatchers) {
-            watcher.ClearParticipants();
-            watcher.EventFired += this.OnGameEventFired;
-            watcher.Start();
+            foreach (var watcher in this.eventWatchers) {
+                watcher.ClearParticipants();
+                watcher.EventFired += this.OnGameEventFired;
+                watcher.Start();
+            }
+
+            this.activeEngine.Start();
+
+            foreach (var watcher in this.eventWatchers) watcher.RestrictToParticipants = !this.activeEngine.AllowChatRegistration;
+
+            this.logger.Info($"Started new game session: {config.Game.Name}.");
+            this.SessionStateChanged?.Invoke();
+            return true;
         }
-
-        this.activeEngine.Start();
-
-        foreach (var watcher in this.eventWatchers) watcher.RestrictToParticipants = !this.activeEngine.AllowChatRegistration;
-
-        this.logger.Info($"Started new game session: {config.Game.Name}.");
-        this.SessionStateChanged?.Invoke();
-
-        return true;
+        catch (Exception ex) {
+            this.logger.Error(ex, $"Failed to start game session '{config.Game.Name}'. Rolling back session state.");
+            this.TeardownSession(SessionState.Inactive);
+            return false;
+        }
     }
 
     public void StopSession() {
         if (this.CurrentState == SessionState.Inactive) return;
+        this.TeardownSession(SessionState.Inactive);
+        this.logger.Info("Game session has been stopped.");
+    }
 
+    private void TeardownSession(SessionState targetState) {
         this.chatBroadcaster.ClearQueue();
 
         foreach (var watcher in this.eventWatchers) {
@@ -123,10 +133,8 @@ public class GameSessionService : IGameSessionService {
             this.activeEngine = null;
         }
 
-        this.CurrentState = SessionState.Inactive;
+        this.CurrentState = targetState;
         this.CurrentConfig = null;
-
-        this.logger.Info("Game session has been stopped.");
         this.SessionStateChanged?.Invoke();
     }
 
@@ -150,9 +158,9 @@ public class GameSessionService : IGameSessionService {
     }
 
     private void OnGameFinished() {
-        this.StopSession();
-        this.CurrentState = SessionState.Finished;
-        this.SessionStateChanged?.Invoke();
+        if (this.CurrentState == SessionState.Inactive || this.CurrentState == SessionState.Finished) return;
+        this.TeardownSession(SessionState.Finished);
+        this.logger.Info("Game session has finished.");
     }
 
     private void OnParticipantsChanged() {

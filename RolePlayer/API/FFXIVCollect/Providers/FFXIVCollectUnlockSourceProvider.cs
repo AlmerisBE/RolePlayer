@@ -14,6 +14,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposable {
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
+
     private IUnlockSourceProvider fallbackProvider;
     private IClientState clientState;
     private ILoggerService logger;
@@ -28,7 +30,7 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
     public Task InitializationTask => this.initializationTask;
     public event Action? SourcesUpdated;
 
-    private bool isDisposed = false;
+    private volatile bool isDisposed = false;
 
     public FFXIVCollectUnlockSourceProvider(
         IUnlockSourceProvider fallbackProvider,
@@ -40,7 +42,7 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
         this.clientState = clientState;
         this.logger = logger;
         this.ownsHttpClient = httpClient == null;
-        this.httpClient = httpClient ?? new HttpClient();
+        this.httpClient = httpClient ?? new HttpClient { Timeout = RequestTimeout };
         this.isReady = false;
 
         string langCode = this.clientState.ClientLanguage switch {
@@ -71,17 +73,21 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
                 if (!string.IsNullOrEmpty(sourcesText)) this.externalCache[emote.Id] = sourcesText;
             }
 
-            if (cancellationToken.IsCancellationRequested) return;
+            if (this.isDisposed || cancellationToken.IsCancellationRequested) return;
 
             this.isReady = true;
             this.logger.Info($"Successfully cached localized emote sources from FFXIV Collect API ({language}).");
-            this.SourcesUpdated?.Invoke();
+            if (!this.isDisposed) this.SourcesUpdated?.Invoke();
         }
         catch (OperationCanceledException) {
             // Expected during plugin disposal
         }
+        catch (ObjectDisposedException) {
+            // Expected during plugin disposal
+        }
         catch (Exception ex) {
-            this.logger.Error(ex, "Failed to retrieve emote sources from FFXIV Collect API. Falling back to Lumina data entirely.");
+            if (!this.isDisposed)
+                this.logger.Error(ex, "Failed to retrieve emote sources from FFXIV Collect API. Falling back to Lumina data entirely.");
         }
     }
 
@@ -95,8 +101,27 @@ public class FFXIVCollectUnlockSourceProvider : IUnlockSourceProvider, IDisposab
         if (this.isDisposed) return;
         this.isDisposed = true;
 
-        this.cts.Cancel();
-        this.cts.Dispose();
-        if (this.ownsHttpClient) this.httpClient.Dispose();
+        var ctsToDispose = this.cts;
+        var clientToDispose = this.ownsHttpClient ? this.httpClient : null;
+
+        try {
+            ctsToDispose.Cancel();
+        }
+        catch (ObjectDisposedException) { }
+
+        if (this.initializationTask.IsCompleted) {
+            ctsToDispose.Dispose();
+            clientToDispose?.Dispose();
+        }
+        else {
+            _ = this.initializationTask.ContinueWith(
+                _ => {
+                    ctsToDispose.Dispose();
+                    clientToDispose?.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 }
