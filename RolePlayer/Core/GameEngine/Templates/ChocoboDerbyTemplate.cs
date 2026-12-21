@@ -22,6 +22,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 { "lane_count", 4 },
                 { "track_length", 10 },
                 { "race_interval", 5 },
+                { "standings_every_steps", 3 },
                 { "enable_house_commission", true },
                 { "house_rake_percent", 10 },
                 { "derby_jackpot", 0L },
@@ -36,6 +37,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameVariableDefinition { Key = "lane_count", Label = "Number of Racers (2-8)", Type = "Number" },
                 new GameVariableDefinition { Key = "track_length", Label = "Track Steps to Finish", Type = "Number" },
                 new GameVariableDefinition { Key = "race_interval", Label = "Auto-Race Interval (Seconds)", Type = "Number" },
+                new GameVariableDefinition { Key = "standings_every_steps", Label = "Standings Every N Steps (0=off)", Type = "Number" },
                 new GameVariableDefinition { Key = "enable_house_commission", Label = "Enable Bank Commission", Type = "Bool" },
                 new GameVariableDefinition { Key = "house_rake_percent", Label = "Bank Commission (%)", Type = "Number" },
                 new GameVariableDefinition { Key = "derby_jackpot", Label = "Rollover Jackpot (g)", Type = "Number" },
@@ -95,6 +97,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                                 }
                             }
                         },
+                        CreateStandingsModule(),
                         CreateLedgerSummaryModule(),
                         CreateCashoutModule()
                     },
@@ -105,12 +108,12 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "race_running",
                     Name = "Race in Progress",
-                    GmDescription = "Type !race in chat to start automatic progression every 5s (!pause to pause), or roll manually / use !step <lane>.",
+                    GmDescription = "Type !race in chat to start automatic progression every 5s (!pause to pause, !standings for current rankings), or roll manually / use !step <lane>.",
                     OnEnterActions = new List<GameActionConfig> {
                         new GameActionConfig {
                             ActionType = "BroadcastMessage",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                { "Message", "[Chocobo Derby] Bets are closed! Bets: {Bets.Pool}g (Jackpot: {Var.derby_jackpot}g) — And they're off! Type !race to launch automatic progression (!pause to pause)." }
+                                { "Message", "[Chocobo Derby] Bets are closed! Bets: {Bets.Pool}g (Jackpot: {Var.derby_jackpot}g) — And they're off! Type !race to launch automatic progression (!pause to pause, !standings for rankings)." }
                             }
                         }
                     },
@@ -118,6 +121,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                         CreateHostDiceModule(),
                         CreateManualStepModule(),
                         CreateStartAutoRaceModule(),
+                        CreateStandingsModule(),
                         CreateLedgerSummaryModule(),
                         CreateCashoutModule()
                     },
@@ -130,12 +134,12 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "race_auto",
                     Name = "Race in Progress (Auto)",
-                    GmDescription = "Automatic rolls are running every 5s (using /dice in Party, Alliance or Free Company, or /random otherwise). Type !pause in chat to pause the race.",
+                    GmDescription = "Automatic rolls are running every 5s (using /dice in Party, Alliance or Free Company, or /random otherwise). Type !pause to pause or !standings to force rankings.",
                     OnEnterActions = new List<GameActionConfig> {
                         new GameActionConfig {
                             ActionType = "BroadcastMessage",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                { "Message", "[Chocobo Derby] Auto-race started! Rolling every {Var.race_interval}s (!pause to pause)." }
+                                { "Message", "[Chocobo Derby] Auto-race started! Rolling every {Var.race_interval}s (!pause to pause, !standings for rankings)." }
                             }
                         },
                         new GameActionConfig {
@@ -166,6 +170,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                         },
                         CreateHostDiceModule(),
                         CreateManualStepModule(),
+                        CreateStandingsModule(),
                         new GameModuleConfig {
                             ModuleType = "ChatListener",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!pause" } },
@@ -196,11 +201,12 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "race_paused",
                     Name = "Race Paused",
-                    GmDescription = "Race is paused. Type !race in chat to resume automatic rolls, !balance for session balances, or !cashout [player] to settle a player.",
+                    GmDescription = "Race is paused. Type !race to resume, !standings for rankings, !balance for session balances, or !cashout [player] to settle a player.",
                     ActiveModules = new List<GameModuleConfig> {
                         CreateHostDiceModule(),
                         CreateManualStepModule(),
                         CreateStartAutoRaceModule(),
+                        CreateStandingsModule(),
                         CreateLedgerSummaryModule(),
                         CreateCashoutModule()
                     },
@@ -213,8 +219,9 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "race_finished",
                     Name = "Race Finished",
-                    GmDescription = "A chocobo has crossed the finish line! Use !balance to announce payouts, !cashout [player] to settle leaving players, or advance manually to open the next race.",
+                    GmDescription = "A chocobo has crossed the finish line! Use !standings, !balance, or !cashout [player], or advance manually to open the next race.",
                     ActiveModules = new List<GameModuleConfig> {
+                        CreateStandingsModule(),
                         CreateLedgerSummaryModule(),
                         CreateCashoutModule()
                     },
@@ -230,6 +237,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
         var parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
             { "TrackLength", "{Var.track_length}" },
             { "StepSize", "1" },
+            { "StandingsInterval", "{Var.standings_every_steps}" },
             { "EnableHouseCommission", "{Var.enable_house_commission}" },
             { "HouseRakePercent", "{Var.house_rake_percent}" },
             { "JackpotVar", "derby_jackpot" },
@@ -282,6 +290,22 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                         { "TargetVar", "derby_auto_running" },
                         { "Value", "true" }
+                    }
+                }
+            }
+        };
+    }
+
+    private static GameModuleConfig CreateStandingsModule() {
+        return new GameModuleConfig {
+            ModuleType = "ChatListener",
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!standings" } },
+            OnTriggerActions = new List<GameActionConfig> {
+                new GameActionConfig {
+                    ActionType = "ChocoboDerbyStandings",
+                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "TrackLength", "{Var.track_length}" },
+                        { "ResultPrefix", "[Chocobo Derby]" }
                     }
                 }
             }

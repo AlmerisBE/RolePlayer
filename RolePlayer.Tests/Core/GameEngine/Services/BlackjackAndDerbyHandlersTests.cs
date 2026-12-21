@@ -456,4 +456,63 @@ public class BlackjackAndDerbyHandlersTests {
         Assert.DoesNotContain("Bob:", broadcasts.Last());
         Assert.Contains("Bank: +2,000g", broadcasts.Last());
     }
+
+    [Fact]
+    public void ChocoboDerbyStandings_BroadcastsPeriodicallyEveryNStepsAndOnDemand() {
+        var parser = new BetAmountParser();
+        var handlers = new List<IGameActionHandler> {
+            new InitChocoboDerbyHandler(),
+            new AdvanceChocoboDerbyHandler(parser),
+            new ChocoboDerbyStandingsHandler()
+        };
+
+        var exec = new GameActionExecutionService(handlers);
+        var broadcasts = new List<string>();
+        exec.BroadcastRequested += msg => broadcasts.Add(msg);
+
+        var context = new GameSessionContext();
+        exec.Execute(new GameActionConfig {
+            ActionType = "InitChocoboDerby",
+            Parameters = new Dictionary<string, string> {
+                { "LaneCount", "4" },
+                { "TrackLength", "6" },
+                { "RacerNames", "Alpha, Beta, Gamma, Delta" }
+            }
+        }, context);
+        broadcasts.Clear();
+
+        var advance = new GameActionConfig {
+            ActionType = "AdvanceChocoboDerby",
+            Parameters = new Dictionary<string, string> {
+                { "TrackLength", "6" },
+                { "StepSize", "1" },
+                { "StandingsInterval", "2" }
+            }
+        };
+
+        // Step 1: lane 2 advances -> no standings yet
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Host", Roll = 2, MaxRoll = 4, IsLocalPlayer = true };
+        exec.Execute(advance, context);
+        Assert.Single(broadcasts);
+
+        // Step 2: lane 2 advances again -> periodic standings fires (2nd step)
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Host", Roll = 2, MaxRoll = 4, IsLocalPlayer = true };
+        exec.Execute(advance, context);
+        Assert.Equal(3, broadcasts.Count);
+        Assert.Contains("Standings: 1st #2 Beta (2/6) | 2nd #1 Alpha (0/6) | 2nd #3 Gamma (0/6) | 2nd #4 Delta (0/6)", broadcasts.Last());
+
+        // Step 3: lane 4 advances -> no periodic standings
+        broadcasts.Clear();
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Host", Roll = 4, MaxRoll = 4, IsLocalPlayer = true };
+        exec.Execute(advance, context);
+        Assert.Single(broadcasts);
+
+        // Force standings via !standings handler
+        exec.Execute(new GameActionConfig {
+            ActionType = "ChocoboDerbyStandings",
+            Parameters = new Dictionary<string, string> { { "TrackLength", "6" } }
+        }, context);
+        Assert.Equal(2, broadcasts.Count);
+        Assert.Contains("Standings: 1st #2 Beta (2/6) | 2nd #4 Delta (1/6) | 3rd #1 Alpha (0/6) | 3rd #3 Gamma (0/6)", broadcasts.Last());
+    }
 }

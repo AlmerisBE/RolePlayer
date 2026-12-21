@@ -39,6 +39,9 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
         int nextPos = Math.Min(trackLength, currentPos + stepSize);
         positions[targetLane] = nextPos;
 
+        int stepCount = (int)ReadVariableLong(context, "derby_step_count", 0L) + 1;
+        context.Variables["derby_step_count"] = stepCount;
+
         string racerName = names.TryGetValue(targetLane, out var n) ? n : $"Racer #{targetLane}";
         string bar = BuildTrackBar(nextPos, trackLength);
 
@@ -48,6 +51,11 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
 
         if (nextPos < trackLength) {
             executionService.RequestBroadcast($"{prefix} #{targetLane} {racerName} advances: {bar} ({nextPos}/{trackLength})");
+
+            int standingsInterval = this.GetIntParam(action, "StandingsInterval", 0, context, executionService, 0, 100);
+            if (standingsInterval > 0 && stepCount % standingsInterval == 0) {
+                executionService.RequestBroadcast(ChocoboDerbyStandingsHandler.BuildStandingsMessage(prefix, positions, names, trackLength));
+            }
             return;
         }
 
