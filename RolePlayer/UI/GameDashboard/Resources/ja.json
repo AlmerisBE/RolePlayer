@@ -80,5 +80,11 @@
   "host_bet_amount": "賭け金",
   "host_last_payouts_header": "直近の配当結果",
   "host_payout_outcome": "結果",
-  "host_payout_amount": "配当"
+  "host_payout_amount": "配当",
+  "host_ledger_header": "セッション収支（精算）",
+  "host_ledger_bank_summary": "バンク(今回): {0}g  |  バンク(累計): {1}g  |  ジャックポット: {2}g",
+  "host_ledger_balance": "純収支",
+  "host_ledger_settle_tooltip": "このプレイヤーを精算済みにする（収支を0gにリセット）",
+  "host_ledger_reset_all": "セッション収支をリセット",
+  "host_ledger_empty": "まだ完了したレースの収支はありません。"
 }

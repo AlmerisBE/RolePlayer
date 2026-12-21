@@ -370,4 +370,90 @@ public class BlackjackAndDerbyHandlersTests {
         Assert.DoesNotContain("Bank:", broadcasts.Last());
         Assert.Contains("Jackpot rollover: 10,000g", broadcasts.Last());
     }
+
+    [Fact]
+    public void ChocoboDerbyLedger_TracksMultiRaceBalancesAndAllowsMidSessionCashout() {
+        var parser = new BetAmountParser();
+        var handlers = new List<IGameActionHandler> {
+            new PlaceBetHandler(parser),
+            new InitChocoboDerbyHandler(),
+            new AdvanceChocoboDerbyHandler(parser),
+            new ChocoboDerbyLedgerHandler(parser)
+        };
+
+        var exec = new GameActionExecutionService(handlers);
+        var broadcasts = new List<string>();
+        exec.BroadcastRequested += msg => broadcasts.Add(msg);
+
+        var context = new GameSessionContext();
+        context.Variables["enable_house_commission"] = true;
+        context.Variables["house_rake_percent"] = 10;
+        context.Variables["derby_jackpot"] = 0L;
+        context.Variables["derby_house_bank"] = 0L;
+        context.Variables["derby_session_house_bank"] = 0L;
+
+        var placeBet = new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> { { "RequireTarget", "true" } }
+        };
+        var advance = new GameActionConfig {
+            ActionType = "AdvanceChocoboDerby",
+            Parameters = new Dictionary<string, string> {
+                { "TrackLength", "4" },
+                { "StepSize", "4" },
+                { "EnableHouseCommission", "{Var.enable_house_commission}" },
+                { "HouseRakePercent", "{Var.house_rake_percent}" },
+                { "JackpotVar", "derby_jackpot" },
+                { "HouseBankVar", "derby_house_bank" },
+                { "RolloverOnNoWinner", "true" }
+            }
+        };
+
+        // Race 1: Alice 10k on #1, Bob 10k on #2 -> #1 wins (bank +2k, Alice +8k net, Bob -10k net)
+        exec.Execute(new GameActionConfig {
+            ActionType = "InitChocoboDerby",
+            Parameters = new Dictionary<string, string> { { "LaneCount", "4" }, { "TrackLength", "4" } }
+        }, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet 10k 1" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k 2" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Host", Roll = 1, MaxRoll = 4, IsLocalPlayer = true };
+        exec.Execute(advance, context);
+
+        // !balance broadcasts cumulative session ledger
+        context.CurrentEvent = new ChatGameEvent { Sender = "Host", Message = "!balance" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "ChocoboDerbyLedger",
+            Parameters = new Dictionary<string, string> { { "Mode", "Summary" } }
+        }, context);
+
+        Assert.Contains("Alice: +8,000g", broadcasts.Last());
+        Assert.Contains("Bob: -10,000g", broadcasts.Last());
+        Assert.Contains("Bank: +2,000g", broadcasts.Last());
+
+        // Bob leaves mid-session via !cashout -> Bob is settled (0g) while Alice keeps +8,000g
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!cashout" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "ChocoboDerbyLedger",
+            Parameters = new Dictionary<string, string> { { "Mode", "Cashout" } }
+        }, context);
+
+        Assert.Contains("Cashout Bob: Player owes 10,000g to Bank", broadcasts.Last());
+
+        var ledger = Assert.IsType<Dictionary<string, long>>(context.Variables["__derby_player_ledger"]);
+        Assert.Equal(0L, ledger["Bob"]);
+        Assert.Equal(8_000L, ledger["Alice"]);
+
+        // !balance now only lists Alice (unsettled) and keeps Bank +2,000g
+        context.CurrentEvent = new ChatGameEvent { Sender = "Host", Message = "!balance" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "ChocoboDerbyLedger",
+            Parameters = new Dictionary<string, string> { { "Mode", "Summary" } }
+        }, context);
+
+        Assert.Contains("Alice: +8,000g", broadcasts.Last());
+        Assert.DoesNotContain("Bob:", broadcasts.Last());
+        Assert.Contains("Bank: +2,000g", broadcasts.Last());
+    }
 }

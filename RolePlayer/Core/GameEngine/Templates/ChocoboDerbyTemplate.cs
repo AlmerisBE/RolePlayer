@@ -26,6 +26,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 { "house_rake_percent", 10 },
                 { "derby_jackpot", 0L },
                 { "derby_house_bank", 0L },
+                { "derby_session_house_bank", 0L },
                 { "derby_winner_lane", 0 },
                 { "derby_winner_name", "" },
                 { "derby_has_winner", false },
@@ -44,7 +45,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "betting_open",
                     Name = "Accepting Derby Bets",
-                    GmDescription = "Players bet with !bet <amount> <lane>. Advance manually to Race in Progress to close bets and enable !race.",
+                    GmDescription = "Players bet with !bet <amount> <lane>. Use !balance to show session balances or !cashout [player] to settle a leaving player.",
                     OnEnterActions = new List<GameActionConfig> {
                         new GameActionConfig {
                             ActionType = "ClearBets",
@@ -93,7 +94,9 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                                     }
                                 }
                             }
-                        }
+                        },
+                        CreateLedgerSummaryModule(),
+                        CreateCashoutModule()
                     },
                     Transitions = new List<GameTransition> {
                         new GameTransition { TargetStageId = "race_running", TriggerType = "Manual", ConditionExpression = "Bets.Count >= 1" }
@@ -114,7 +117,9 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                     ActiveModules = new List<GameModuleConfig> {
                         CreateHostDiceModule(),
                         CreateManualStepModule(),
-                        CreateStartAutoRaceModule()
+                        CreateStartAutoRaceModule(),
+                        CreateLedgerSummaryModule(),
+                        CreateCashoutModule()
                     },
                     Transitions = new List<GameTransition> {
                         new GameTransition { TargetStageId = "race_finished", TriggerType = "OnEvent", ConditionExpression = "Var.derby_has_winner == true" },
@@ -191,11 +196,13 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "race_paused",
                     Name = "Race Paused",
-                    GmDescription = "Race is paused. Type !race in chat to resume automatic rolls, or roll manually / use !step <lane>.",
+                    GmDescription = "Race is paused. Type !race in chat to resume automatic rolls, !balance for session balances, or !cashout [player] to settle a player.",
                     ActiveModules = new List<GameModuleConfig> {
                         CreateHostDiceModule(),
                         CreateManualStepModule(),
-                        CreateStartAutoRaceModule()
+                        CreateStartAutoRaceModule(),
+                        CreateLedgerSummaryModule(),
+                        CreateCashoutModule()
                     },
                     Transitions = new List<GameTransition> {
                         new GameTransition { TargetStageId = "race_finished", TriggerType = "OnEvent", ConditionExpression = "Var.derby_has_winner == true" },
@@ -206,7 +213,11 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "race_finished",
                     Name = "Race Finished",
-                    GmDescription = "A chocobo has crossed the finish line! Advance manually to open betting for the next race.",
+                    GmDescription = "A chocobo has crossed the finish line! Use !balance to announce payouts, !cashout [player] to settle leaving players, or advance manually to open the next race.",
+                    ActiveModules = new List<GameModuleConfig> {
+                        CreateLedgerSummaryModule(),
+                        CreateCashoutModule()
+                    },
                     Transitions = new List<GameTransition> {
                         new GameTransition { TargetStageId = "betting_open", TriggerType = "Manual" }
                     }
@@ -271,6 +282,38 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                         { "TargetVar", "derby_auto_running" },
                         { "Value", "true" }
+                    }
+                }
+            }
+        };
+    }
+
+    private static GameModuleConfig CreateLedgerSummaryModule() {
+        return new GameModuleConfig {
+            ModuleType = "ChatListener",
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!balance" } },
+            OnTriggerActions = new List<GameActionConfig> {
+                new GameActionConfig {
+                    ActionType = "ChocoboDerbyLedger",
+                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "Mode", "Summary" },
+                        { "ResultPrefix", "[Chocobo Derby]" }
+                    }
+                }
+            }
+        };
+    }
+
+    private static GameModuleConfig CreateCashoutModule() {
+        return new GameModuleConfig {
+            ModuleType = "ChatListener",
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!cashout" } },
+            OnTriggerActions = new List<GameActionConfig> {
+                new GameActionConfig {
+                    ActionType = "ChocoboDerbyLedger",
+                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "Mode", "Cashout" },
+                        { "ResultPrefix", "[Chocobo Derby]" }
                     }
                 }
             }

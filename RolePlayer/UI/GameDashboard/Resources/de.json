@@ -80,5 +80,11 @@
   "host_bet_amount": "Einsatz",
   "host_last_payouts_header": "Letzte Auszahlungen",
   "host_payout_outcome": "Ergebnis",
-  "host_payout_amount": "Auszahlung"
+  "host_payout_amount": "Auszahlung",
+  "host_ledger_header": "Sitzungsbilanz (Auszahlungen)",
+  "host_ledger_bank_summary": "Bank (Sitzung): {0}g  |  Bank (Gesamt): {1}g  |  Jackpot: {2}g",
+  "host_ledger_balance": "Nettosaldo",
+  "host_ledger_settle_tooltip": "Diesen Spieler als ausgeglichen markieren (Saldo auf 0g setzen)",
+  "host_ledger_reset_all": "Sitzungsbilanz zurücksetzen",
+  "host_ledger_empty": "Noch keine abgeschlossenen Rennbilanzen."
 }

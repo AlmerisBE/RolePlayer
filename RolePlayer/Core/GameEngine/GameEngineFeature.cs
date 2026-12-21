@@ -62,6 +62,7 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IGameActionHandler, ResolveCasinoBlackjackHandler>();
         services.AddSingleton<IGameActionHandler, InitChocoboDerbyHandler>();
         services.AddSingleton<IGameActionHandler, AdvanceChocoboDerbyHandler>();
+        services.AddSingleton<IGameActionHandler, ChocoboDerbyLedgerHandler>();
         services.AddSingleton<IGameActionHandler, ResolveDicePokerHandler>();
 
         // Transient per-engine execution bus and engine instance to preserve event isolation

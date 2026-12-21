@@ -80,5 +80,11 @@
   "host_bet_amount": "Mise",
   "host_last_payouts_header": "Derniers paiements",
   "host_payout_outcome": "Résultat",
-  "host_payout_amount": "Gain"
+  "host_payout_amount": "Gain",
+  "host_ledger_header": "Bilan de session (Paiements)",
+  "host_ledger_bank_summary": "Banque (session) : {0}g  |  Banque (total) : {1}g  |  Cagnotte : {2}g",
+  "host_ledger_balance": "Solde net",
+  "host_ledger_settle_tooltip": "Marquer ce joueur comme soldé (remet son solde à 0g)",
+  "host_ledger_reset_all": "Réinitialiser le bilan de session",
+  "host_ledger_empty": "Aucun solde enregistré pour le moment."
 }

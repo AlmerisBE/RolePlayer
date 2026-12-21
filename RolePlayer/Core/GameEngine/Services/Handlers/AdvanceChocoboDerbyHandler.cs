@@ -81,6 +81,12 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
             }
         }
         context.Variables["derby_last_house_cut"] = houseCut;
+        context.Variables["derby_session_house_bank"] = ReadVariableLong(context, "derby_session_house_bank", 0L) + houseCut;
+
+        if (!context.Variables.TryGetValue("__derby_player_ledger", out var ledgerObj) || ledgerObj is not Dictionary<string, long> playerLedger) {
+            playerLedger = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            context.Variables["__derby_player_ledger"] = playerLedger;
+        }
 
         string laneKey = targetLane.ToString(CultureInfo.InvariantCulture);
 
@@ -110,6 +116,9 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
                 OutcomeLabel = won ? "Winner" : "Loss"
             };
             context.LastRoundPayouts.Add(record);
+
+            playerLedger.TryGetValue(bet.PlayerName, out long previousBalance);
+            playerLedger[bet.PlayerName] = previousBalance + record.NetProfit;
 
             if (won && payout > 0) {
                 string netStr = record.NetProfit >= 0

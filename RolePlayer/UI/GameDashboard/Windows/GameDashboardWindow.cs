@@ -1,13 +1,16 @@
 ﻿namespace RolePlayer.UI.GameDashboard.Windows;
 
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using RolePlayer.Core.GameEngine.Models;
 using RolePlayer.UI.GameDashboard.Components;
 using RolePlayer.UI.GameDashboard.Contracts;
 using RolePlayer.UI.Localization.Contracts;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 
 public class GameDashboardWindow : Window {
@@ -218,6 +221,109 @@ public class GameDashboardWindow : Window {
                 ImGui.EndTable();
             }
         }
+
+        this.DrawSessionLedgerSection();
+    }
+
+    private void DrawSessionLedgerSection() {
+        var vars = this.presenter.ActiveVariables;
+        bool hasLedgerVar = vars.TryGetValue("__derby_player_ledger", out var ledgerObj) && ledgerObj is Dictionary<string, long>;
+        bool hasBankVar = vars.ContainsKey("derby_session_house_bank") || vars.ContainsKey("derby_house_bank");
+
+        if (!hasLedgerVar && !hasBankVar) return;
+
+        var ledger = hasLedgerVar ? (Dictionary<string, long>)ledgerObj! : null;
+        long sessionBank = ReadVarLong(vars, "derby_session_house_bank");
+        long totalBank = ReadVarLong(vars, "derby_house_bank");
+        long jackpot = ReadVarLong(vars, "derby_jackpot");
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        ImGui.TextUnformatted(this.localization.Translate("host_ledger_header"));
+        ImGui.TextColored(
+            new Vector4(0.95f, 0.80f, 0.35f, 1.0f),
+            this.localization.Translate(
+                "host_ledger_bank_summary",
+                sessionBank.ToString("N0", CultureInfo.InvariantCulture),
+                totalBank.ToString("N0", CultureInfo.InvariantCulture),
+                jackpot.ToString("N0", CultureInfo.InvariantCulture)));
+        ImGui.Spacing();
+
+        if (ledger == null || ledger.Count == 0) {
+            ImGui.TextDisabled(this.localization.Translate("host_ledger_empty"));
+            return;
+        }
+
+        string? playerToSettle = null;
+        var orderedEntries = ledger
+            .OrderByDescending(kvp => kvp.Value != 0)
+            .ThenByDescending(kvp => kvp.Value)
+            .ThenBy(kvp => kvp.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (ImGui.BeginTable("SessionLedgerTable", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit)) {
+            ImGui.TableSetupColumn(this.localization.Translate("host_col_player"), ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn(this.localization.Translate("host_ledger_balance"), ImGuiTableColumnFlags.WidthFixed, 120f);
+            ImGui.TableSetupColumn(this.localization.Translate("config_common_actions"), ImGuiTableColumnFlags.WidthFixed, 34f);
+            ImGui.TableHeadersRow();
+
+            for (int i = 0; i < orderedEntries.Count; i++) {
+                var entry = orderedEntries[i];
+                ImGui.TableNextRow();
+
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(entry.Key);
+
+                ImGui.TableNextColumn();
+                ImGui.AlignTextToFramePadding();
+                if (entry.Value > 0) {
+                    ImGui.TextColored(new Vector4(0.30f, 0.90f, 0.42f, 1.0f), $"+{entry.Value.ToString("N0", CultureInfo.InvariantCulture)}g");
+                }
+                else if (entry.Value < 0) {
+                    ImGui.TextColored(new Vector4(0.95f, 0.35f, 0.35f, 1.0f), $"{entry.Value.ToString("N0", CultureInfo.InvariantCulture)}g");
+                }
+                else {
+                    ImGui.TextDisabled("0g");
+                }
+
+                ImGui.TableNextColumn();
+                bool isSettled = entry.Value == 0;
+                if (isSettled) ImGui.BeginDisabled();
+                ImGui.PushFont(UiBuilder.IconFont);
+                if (ImGui.Button($"{FontAwesomeIcon.Check.ToIconString()}##SettleLedger_{i}")) {
+                    playerToSettle = entry.Key;
+                }
+                ImGui.PopFont();
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+                    ImGui.SetTooltip(this.localization.Translate("host_ledger_settle_tooltip"));
+                }
+                if (isSettled) ImGui.EndDisabled();
+            }
+
+            ImGui.EndTable();
+        }
+
+        if (playerToSettle != null) {
+            ledger[playerToSettle] = 0L;
+        }
+
+        ImGui.Spacing();
+        if (ImGui.Button(this.localization.Translate("host_ledger_reset_all"))) {
+            ledger.Clear();
+            this.presenter.SetVariable("derby_session_house_bank", 0L);
+        }
+    }
+
+    private static long ReadVarLong(IReadOnlyDictionary<string, object> vars, string key) {
+        if (!vars.TryGetValue(key, out var val) || val == null) return 0L;
+        if (val is long l) return l;
+        if (val is int i) return i;
+        return long.TryParse(Convert.ToString(val, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed)
+            ? parsed
+            : 0L;
     }
 
     public void OpenForGame() {

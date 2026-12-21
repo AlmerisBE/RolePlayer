@@ -80,5 +80,11 @@
   "host_bet_amount": "Stake",
   "host_last_payouts_header": "Last Round Payouts",
   "host_payout_outcome": "Result",
-  "host_payout_amount": "Payout"
+  "host_payout_amount": "Payout",
+  "host_ledger_header": "Session Ledger (Payouts)",
+  "host_ledger_bank_summary": "Bank (session): {0}g  |  Bank (total): {1}g  |  Jackpot: {2}g",
+  "host_ledger_balance": "Net Balance",
+  "host_ledger_settle_tooltip": "Mark this player as settled (reset balance to 0g)",
+  "host_ledger_reset_all": "Reset Session Ledger",
+  "host_ledger_empty": "No completed race balances yet."
 }
