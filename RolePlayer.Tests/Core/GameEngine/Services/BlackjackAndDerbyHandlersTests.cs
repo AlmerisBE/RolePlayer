@@ -235,4 +235,139 @@ public class BlackjackAndDerbyHandlersTests {
         framework.Update += NSubstitute.Raise.Event<Dalamud.Plugin.Services.IFramework.OnUpdateDelegate>(framework);
         Assert.Equal(3, broadcasts.Count(m => m == expectedRollCommand));
     }
+
+    [Fact]
+    public void ChocoboDerby_BankCommissionAndRolloverJackpot_AccumulatesOnLossAndPaysOutOnNextWin() {
+        var parser = new BetAmountParser();
+        var persistentState = NSubstitute.Substitute.For<IGamePersistentStateService>();
+        var handlers = new List<IGameActionHandler> {
+            new PlaceBetHandler(parser),
+            new InitChocoboDerbyHandler(),
+            new AdvanceChocoboDerbyHandler(parser, persistentState)
+        };
+
+        var exec = new GameActionExecutionService(handlers);
+        var broadcasts = new List<string>();
+        exec.BroadcastRequested += msg => broadcasts.Add(msg);
+
+        var context = new GameSessionContext();
+        context.Variables["enable_house_commission"] = true;
+        context.Variables["house_rake_percent"] = 10;
+        context.Variables["derby_jackpot"] = 0L;
+        context.Variables["derby_house_bank"] = 0L;
+
+        var advanceWithBank = new GameActionConfig {
+            ActionType = "AdvanceChocoboDerby",
+            Parameters = new Dictionary<string, string> {
+                { "TrackLength", "4" },
+                { "StepSize", "4" },
+                { "EnableHouseCommission", "{Var.enable_house_commission}" },
+                { "HouseRakePercent", "{Var.house_rake_percent}" },
+                { "JackpotVar", "derby_jackpot" },
+                { "HouseBankVar", "derby_house_bank" },
+                { "PersistentJackpotKey", "chocobo_derby_jackpot" },
+                { "PersistentHouseBankKey", "chocobo_derby_house_bank" },
+                { "RolloverOnNoWinner", "true" }
+            }
+        };
+
+        var placeBet = new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> { { "RequireTarget", "true" } }
+        };
+
+        // Race 1: solo player bets 10,000g on #3, #1 wins -> 10% bank cut (1,000g), 9,000g rolls over
+        exec.Execute(new GameActionConfig {
+            ActionType = "InitChocoboDerby",
+            Parameters = new Dictionary<string, string> { { "LaneCount", "4" }, { "TrackLength", "4" }, { "JackpotVar", "derby_jackpot" } }
+        }, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Ysaline", Message = "!bet 10k 3" };
+        exec.Execute(placeBet, context);
+
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Host", Roll = 1, MaxRoll = 4, IsLocalPlayer = true };
+        exec.Execute(advanceWithBank, context);
+
+        Assert.Equal(1_000L, context.Variables["derby_house_bank"]);
+        Assert.Equal(9_000L, context.Variables["derby_jackpot"]);
+        Assert.Equal(-10_000L, context.LastRoundPayouts.Single().NetProfit);
+        Assert.Contains("Ysaline: -10,000g", broadcasts.Last());
+        Assert.Contains("Bank: +1,000g", broadcasts.Last());
+        Assert.Contains("Jackpot rollover: 9,000g", broadcasts.Last());
+        NSubstitute.Received.InOrder(() => {
+            persistentState.SetValue("chocobo_derby_house_bank", "1000");
+            persistentState.SetValue("chocobo_derby_jackpot", "9000");
+        });
+
+        // Race 2: Alice bets 10k on #2, Bob bets 10k on #4, #2 wins -> 2,000g bank cut (total 3,000g), Alice gets 27,000g (+17,000g net), jackpot resets to 0
+        exec.Execute(new GameActionConfig {
+            ActionType = "InitChocoboDerby",
+            Parameters = new Dictionary<string, string> { { "LaneCount", "4" }, { "TrackLength", "4" }, { "JackpotVar", "derby_jackpot" } }
+        }, context);
+        Assert.Contains("Jackpot: 9,000g", broadcasts.Last());
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet 10k 2" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k 4" };
+        exec.Execute(placeBet, context);
+
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Host", Roll = 2, MaxRoll = 4, IsLocalPlayer = true };
+        exec.Execute(advanceWithBank, context);
+
+        Assert.Equal(3_000L, context.Variables["derby_house_bank"]);
+        Assert.Equal(0L, context.Variables["derby_jackpot"]);
+        Assert.Equal(27_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Alice").TotalPayout);
+        Assert.Equal(17_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Alice").NetProfit);
+        Assert.Equal(-10_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Bob").NetProfit);
+        Assert.Contains("Bob: -10,000g", broadcasts.Last());
+    }
+
+    [Fact]
+    public void ChocoboDerby_WhenBankCommissionDisabled_RollsOverFullPotWithoutHouseCut() {
+        var parser = new BetAmountParser();
+        var handlers = new List<IGameActionHandler> {
+            new PlaceBetHandler(parser),
+            new InitChocoboDerbyHandler(),
+            new AdvanceChocoboDerbyHandler(parser)
+        };
+
+        var exec = new GameActionExecutionService(handlers);
+        var broadcasts = new List<string>();
+        exec.BroadcastRequested += msg => broadcasts.Add(msg);
+
+        var context = new GameSessionContext();
+        context.Variables["enable_house_commission"] = false;
+        context.Variables["house_rake_percent"] = 10;
+        context.Variables["derby_jackpot"] = 0L;
+        context.Variables["derby_house_bank"] = 0L;
+
+        exec.Execute(new GameActionConfig {
+            ActionType = "InitChocoboDerby",
+            Parameters = new Dictionary<string, string> { { "LaneCount", "4" }, { "TrackLength", "4" }, { "JackpotVar", "derby_jackpot" } }
+        }, context);
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Ysaline", Message = "!bet 10k 3" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> { { "RequireTarget", "true" } }
+        }, context);
+
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Host", Roll = 1, MaxRoll = 4, IsLocalPlayer = true };
+        exec.Execute(new GameActionConfig {
+            ActionType = "AdvanceChocoboDerby",
+            Parameters = new Dictionary<string, string> {
+                { "TrackLength", "4" },
+                { "StepSize", "4" },
+                { "EnableHouseCommission", "{Var.enable_house_commission}" },
+                { "HouseRakePercent", "{Var.house_rake_percent}" },
+                { "JackpotVar", "derby_jackpot" },
+                { "HouseBankVar", "derby_house_bank" },
+                { "RolloverOnNoWinner", "true" }
+            }
+        }, context);
+
+        Assert.Equal(0L, context.Variables["derby_house_bank"]);
+        Assert.Equal(10_000L, context.Variables["derby_jackpot"]);
+        Assert.DoesNotContain("Bank:", broadcasts.Last());
+        Assert.Contains("Jackpot rollover: 10,000g", broadcasts.Last());
+    }
 }

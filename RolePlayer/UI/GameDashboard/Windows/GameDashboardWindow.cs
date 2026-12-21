@@ -182,8 +182,8 @@ public class GameDashboardWindow : Window {
 
             if (ImGui.BeginTable("LastPayoutsTable", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit)) {
                 ImGui.TableSetupColumn(this.localization.Translate("host_col_player"), ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn(this.localization.Translate("host_payout_outcome"), ImGuiTableColumnFlags.WidthFixed, 110f);
-                ImGui.TableSetupColumn(this.localization.Translate("host_payout_amount"), ImGuiTableColumnFlags.WidthFixed, 95f);
+                ImGui.TableSetupColumn(this.localization.Translate("host_payout_outcome"), ImGuiTableColumnFlags.WidthFixed, 100f);
+                ImGui.TableSetupColumn(this.localization.Translate("host_payout_amount"), ImGuiTableColumnFlags.WidthFixed, 135f);
                 ImGui.TableHeadersRow();
 
                 for (int i = 0; i < lastPayouts.Count; i++) {
@@ -197,9 +197,22 @@ public class GameDashboardWindow : Window {
                     ImGui.TextUnformatted(record.OutcomeLabel);
 
                     ImGui.TableNextColumn();
-                    string formattedPay = $"{record.TotalPayout.ToString("N0", CultureInfo.InvariantCulture)}g";
-                    if (record.TotalPayout > 0) ImGui.TextColored(new Vector4(0.30f, 0.90f, 0.42f, 1.0f), formattedPay);
-                    else ImGui.TextDisabled(formattedPay);
+                    if (record.TotalPayout > 0) {
+                        string formattedPay = $"{record.TotalPayout.ToString("N0", CultureInfo.InvariantCulture)}g";
+                        string netText = record.NetProfit >= 0
+                            ? $"+{record.NetProfit.ToString("N0", CultureInfo.InvariantCulture)}g"
+                            : $"{record.NetProfit.ToString("N0", CultureInfo.InvariantCulture)}g";
+                        var color = record.NetProfit >= 0
+                            ? new Vector4(0.30f, 0.90f, 0.42f, 1.0f)
+                            : new Vector4(0.95f, 0.72f, 0.25f, 1.0f);
+                        ImGui.TextColored(color, $"{formattedPay} ({netText})");
+                    }
+                    else if (record.NetProfit < 0) {
+                        ImGui.TextColored(new Vector4(0.95f, 0.35f, 0.35f, 1.0f), $"{record.NetProfit.ToString("N0", CultureInfo.InvariantCulture)}g");
+                    }
+                    else {
+                        ImGui.TextDisabled("0g");
+                    }
                 }
 
                 ImGui.EndTable();

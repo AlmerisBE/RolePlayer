@@ -48,7 +48,21 @@ public class InitChocoboDerbyHandler : IGameActionHandler {
         for (int lane = 1; lane <= laneCount; lane++)
             roster.Add($"#{lane} {racerNames[lane]}");
 
-        executionService.RequestBroadcast($"{prefix} Racers ready ({trackLength} steps): {string.Join(" | ", roster)}. Bet with !bet <amount> <1..{laneCount}>!");
+        long jackpot = ReadJackpot(action, context);
+        string jackpotPrefix = jackpot > 0 ? $"Jackpot: {jackpot.ToString("N0", CultureInfo.InvariantCulture)}g | " : string.Empty;
+
+        executionService.RequestBroadcast($"{prefix} {jackpotPrefix}Racers ready ({trackLength} steps): {string.Join(" | ", roster)}. Bet with !bet <amount> <1..{laneCount}>!");
+    }
+
+    private static long ReadJackpot(GameActionConfig action, GameSessionContext context) {
+        if (!action.Parameters.TryGetValue("JackpotVar", out var rawKey) || string.IsNullOrWhiteSpace(rawKey)) return 0L;
+        string key = rawKey.Trim();
+        if (!context.Variables.TryGetValue(key, out var val) || val == null) return 0L;
+        if (val is long l) return Math.Max(0L, l);
+        if (val is int i) return Math.Max(0L, i);
+        return long.TryParse(Convert.ToString(val, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed)
+            ? Math.Max(0L, parsed)
+            : 0L;
     }
 
     private string[] ResolveRacerNames(

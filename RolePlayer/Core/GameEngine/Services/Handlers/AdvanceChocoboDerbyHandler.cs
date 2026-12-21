@@ -1,5 +1,6 @@
 ﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
+using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using System;
@@ -8,12 +9,18 @@ using System.Globalization;
 
 public class AdvanceChocoboDerbyHandler : IGameActionHandler {
     private IBetAmountParser amountParser;
+    private IGamePersistentStateService? persistentState;
 
     public string ActionType => "AdvanceChocoboDerby";
 
-    public AdvanceChocoboDerbyHandler(IBetAmountParser amountParser) {
+    [ActivatorUtilitiesConstructor]
+    public AdvanceChocoboDerbyHandler(IBetAmountParser amountParser, IGamePersistentStateService persistentState) {
         this.amountParser = amountParser;
+        this.persistentState = persistentState;
     }
+
+    public AdvanceChocoboDerbyHandler(IBetAmountParser amountParser)
+        : this(amountParser, null!) { }
 
     public void Execute(GameActionConfig action, GameSessionContext context, IGameActionExecutionService executionService) {
         if (!context.Variables.TryGetValue("__derby_positions", out var posObj) || posObj is not Dictionary<int, int> positions ||
@@ -49,7 +56,32 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
         context.Variables["derby_has_winner"] = true;
         context.Variables["derby_auto_running"] = false;
 
-        long totalPool = context.TotalPoolAmount;
+        long currentBetsPool = context.TotalPoolAmount;
+        string jackpotVar = GetStringParam(action, "JackpotVar");
+        string houseBankVar = GetStringParam(action, "HouseBankVar");
+        string persistentJackpotKey = GetStringParam(action, "PersistentJackpotKey");
+        string persistentHouseBankKey = GetStringParam(action, "PersistentHouseBankKey");
+
+        long priorJackpot = !string.IsNullOrEmpty(jackpotVar) ? ReadVariableLong(context, jackpotVar, 0L) : 0L;
+        bool commissionEnabled = this.GetBoolParam(action, "EnableHouseCommission", true, context, executionService);
+        int rakePercent = commissionEnabled ? this.GetIntParam(action, "HouseRakePercent", 0, context, executionService, 0, 50) : 0;
+        bool rolloverOnNoWinner = this.GetBoolParam(action, "RolloverOnNoWinner", !string.IsNullOrEmpty(jackpotVar), context, executionService);
+
+        long houseCut = rakePercent > 0 && currentBetsPool > 0
+            ? (long)Math.Floor(currentBetsPool * (rakePercent / 100.0))
+            : 0L;
+        long distributablePool = priorJackpot + Math.Max(0L, currentBetsPool - houseCut);
+
+        long updatedHouseBank = 0L;
+        if (!string.IsNullOrEmpty(houseBankVar)) {
+            updatedHouseBank = ReadVariableLong(context, houseBankVar, 0L) + houseCut;
+            context.Variables[houseBankVar] = updatedHouseBank;
+            if (this.persistentState != null && !string.IsNullOrEmpty(persistentHouseBankKey)) {
+                this.persistentState.SetValue(persistentHouseBankKey, updatedHouseBank.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        context.Variables["derby_last_house_cut"] = houseCut;
+
         string laneKey = targetLane.ToString(CultureInfo.InvariantCulture);
 
         long winningStake = 0L;
@@ -58,7 +90,8 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
         }
 
         context.LastRoundPayouts.Clear();
-        var payoutParts = new List<string>();
+        var winnerParts = new List<string>();
+        var loserParts = new List<string>();
 
         foreach (var bet in context.ActiveBets) {
             bool won = IsBetOnLane(bet.TargetOption, laneKey, racerName);
@@ -66,28 +99,68 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
 
             if (won && winningStake > 0) {
                 double share = (double)bet.Amount / winningStake;
-                payout = (long)Math.Floor(totalPool * share);
+                payout = (long)Math.Floor(distributablePool * share);
             }
 
-            context.LastRoundPayouts.Add(new PayoutRecord {
+            var record = new PayoutRecord {
                 PlayerName = bet.PlayerName,
                 BetDescription = $"#{targetLane} {racerName} ({this.amountParser.Format(bet.Amount)}g)",
                 StakeAmount = bet.Amount,
                 TotalPayout = payout,
                 OutcomeLabel = won ? "Winner" : "Loss"
-            });
+            };
+            context.LastRoundPayouts.Add(record);
 
-            if (won && payout > 0) payoutParts.Add($"{bet.PlayerName}: {this.amountParser.Format(payout)}g");
+            if (won && payout > 0) {
+                string netStr = record.NetProfit >= 0
+                    ? $"+{this.amountParser.Format(record.NetProfit)}g"
+                    : $"-{this.amountParser.Format(Math.Abs(record.NetProfit))}g";
+                winnerParts.Add($"{bet.PlayerName}: {this.amountParser.Format(payout)}g ({netStr})");
+            }
+            else if (!won && bet.Amount > 0) {
+                loserParts.Add($"{bet.PlayerName}: -{this.amountParser.Format(bet.Amount)}g");
+            }
+        }
+
+        long nextJackpot = 0L;
+        if (winningStake == 0 && rolloverOnNoWinner) {
+            nextJackpot = distributablePool;
+        }
+
+        if (!string.IsNullOrEmpty(jackpotVar)) {
+            context.Variables[jackpotVar] = nextJackpot;
+            if (this.persistentState != null && !string.IsNullOrEmpty(persistentJackpotKey)) {
+                this.persistentState.SetValue(persistentJackpotKey, nextJackpot.ToString(CultureInfo.InvariantCulture));
+            }
         }
 
         context.ActiveBets.Clear();
         executionService.RequestBetsChange();
 
-        string payoutText = payoutParts.Count > 0
-            ? $"Payouts ({this.amountParser.Format(totalPool)}g pool): {string.Join(" | ", payoutParts)}"
-            : $"No winning bets on #{targetLane} ({this.amountParser.Format(totalPool)}g pool).";
+        var summarySegments = new List<string>();
+        if (winnerParts.Count > 0) {
+            summarySegments.Add($"Payouts ({this.amountParser.Format(distributablePool)}g pot): {string.Join(" | ", winnerParts)}");
+        }
+        else {
+            summarySegments.Add($"No winning bets on #{targetLane} ({this.amountParser.Format(currentBetsPool)}g bets).");
+        }
 
-        executionService.RequestBroadcast($"{prefix} #{targetLane} {racerName} crosses the finish line! {payoutText}");
+        if (loserParts.Count > 0) {
+            summarySegments.Add($"Losses: {string.Join(" | ", loserParts)}");
+        }
+
+        if (houseCut > 0) {
+            string bankText = !string.IsNullOrEmpty(houseBankVar)
+                ? $"Bank: +{this.amountParser.Format(houseCut)}g (total: {this.amountParser.Format(updatedHouseBank)}g)"
+                : $"Bank: +{this.amountParser.Format(houseCut)}g";
+            summarySegments.Add(bankText);
+        }
+
+        if (winningStake == 0 && rolloverOnNoWinner && nextJackpot > 0) {
+            summarySegments.Add($"Jackpot rollover: {this.amountParser.Format(nextJackpot)}g");
+        }
+
+        executionService.RequestBroadcast($"{prefix} #{targetLane} {racerName} crosses the finish line! {string.Join(" | ", summarySegments)}");
     }
 
     private int ResolveTargetLane(
@@ -122,6 +195,37 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
         string done = new string('=', clampedPos);
         string ahead = new string('.', aheadCount);
         return $"[{done}>.{ahead}|]";
+    }
+
+    private static string GetStringParam(GameActionConfig action, string key) {
+        return action.Parameters.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw)
+            ? raw.Trim()
+            : string.Empty;
+    }
+
+    private static long ReadVariableLong(GameSessionContext context, string key, long fallback) {
+        if (string.IsNullOrWhiteSpace(key) || !context.Variables.TryGetValue(key, out var val) || val == null) return fallback;
+        if (val is long l) return Math.Max(0L, l);
+        if (val is int i) return Math.Max(0L, i);
+        return long.TryParse(Convert.ToString(val, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed)
+            ? Math.Max(0L, parsed)
+            : fallback;
+    }
+
+    private bool GetBoolParam(
+        GameActionConfig action,
+        string key,
+        bool fallback,
+        GameSessionContext context,
+        IGameActionExecutionService executionService) {
+
+        if (!action.Parameters.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) return fallback;
+
+        string formatted = executionService.FormatString(raw, context).Trim();
+        if (bool.TryParse(formatted, out bool parsed)) return parsed;
+        if (formatted == "1") return true;
+        if (formatted == "0") return false;
+        return fallback;
     }
 
     private int GetIntParam(

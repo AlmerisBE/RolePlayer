@@ -24,6 +24,16 @@ public class DashboardVariablesComponent {
         foreach (var varDef in this.presenter.SelectedGame.ExposedVariables) {
             string currentValRaw = this.presenter.ActiveVariables.TryGetValue(varDef.Key, out var v) ? v?.ToString() ?? string.Empty : string.Empty;
 
+            if (varDef.Type.Equals("Bool", StringComparison.OrdinalIgnoreCase) ||
+                varDef.Type.Equals("Boolean", StringComparison.OrdinalIgnoreCase)) {
+                bool currentBool = currentValRaw.Equals("true", StringComparison.OrdinalIgnoreCase);
+                if (ImGui.Checkbox($"{varDef.Label}##var_bool_{varDef.Key}", ref currentBool)) {
+                    this.presenter.SetVariable(varDef.Key, currentBool);
+                }
+                ImGui.Spacing();
+                continue;
+            }
+
             ImGui.Text(varDef.Label);
 
             if (varDef.Type.Equals("Emote", StringComparison.OrdinalIgnoreCase)) {

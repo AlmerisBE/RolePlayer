@@ -12,7 +12,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
         return new GameDefinition {
             Name = "Chocobo Derby (Pari-Mutuel)",
             Author = "Almeris",
-            Description = "Crowd bets on racers 1..4 via !bet <amount> <1..4>. Once the race starts, type !race for automatic /random or /dice rolls every 5s (!pause to pause) until a racer wins and splits the pari-mutuel pool.",
+            Description = "Pari-mutuel chocobo racing with organizer bank commission (default 10%, disableable) and full jackpot rollover when no one wins. Players bet with !bet <amount> <1..4>; once started, use !race for auto-rolls every 5s and !pause to pause.",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -22,6 +22,10 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 { "lane_count", 4 },
                 { "track_length", 10 },
                 { "race_interval", 5 },
+                { "enable_house_commission", true },
+                { "house_rake_percent", 10 },
+                { "derby_jackpot", 0L },
+                { "derby_house_bank", 0L },
                 { "derby_winner_lane", 0 },
                 { "derby_winner_name", "" },
                 { "derby_has_winner", false },
@@ -30,7 +34,11 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
             ExposedVariables = new List<GameVariableDefinition> {
                 new GameVariableDefinition { Key = "lane_count", Label = "Number of Racers (2-8)", Type = "Number" },
                 new GameVariableDefinition { Key = "track_length", Label = "Track Steps to Finish", Type = "Number" },
-                new GameVariableDefinition { Key = "race_interval", Label = "Auto-Race Interval (Seconds)", Type = "Number" }
+                new GameVariableDefinition { Key = "race_interval", Label = "Auto-Race Interval (Seconds)", Type = "Number" },
+                new GameVariableDefinition { Key = "enable_house_commission", Label = "Enable Bank Commission", Type = "Bool" },
+                new GameVariableDefinition { Key = "house_rake_percent", Label = "Bank Commission (%)", Type = "Number" },
+                new GameVariableDefinition { Key = "derby_jackpot", Label = "Rollover Jackpot (g)", Type = "Number" },
+                new GameVariableDefinition { Key = "derby_house_bank", Label = "Bank Total Earnings (g)", Type = "Number" }
             },
             Stages = new List<GameStage> {
                 new GameStage {
@@ -46,10 +54,27 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                             }
                         },
                         new GameActionConfig {
+                            ActionType = "LoadPersistentVariable",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "Key", "chocobo_derby_jackpot" },
+                                { "TargetVar", "derby_jackpot" },
+                                { "DefaultValue", "0" }
+                            }
+                        },
+                        new GameActionConfig {
+                            ActionType = "LoadPersistentVariable",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "Key", "chocobo_derby_house_bank" },
+                                { "TargetVar", "derby_house_bank" },
+                                { "DefaultValue", "0" }
+                            }
+                        },
+                        new GameActionConfig {
                             ActionType = "InitChocoboDerby",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                 { "LaneCount", "{Var.lane_count}" },
                                 { "TrackLength", "{Var.track_length}" },
+                                { "JackpotVar", "derby_jackpot" },
                                 { "ResultPrefix", "[Chocobo Derby]" }
                             }
                         }
@@ -82,7 +107,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                         new GameActionConfig {
                             ActionType = "BroadcastMessage",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                { "Message", "[Chocobo Derby] Bets are closed! Pool: {Bets.Pool}g — And they're off! Type !race to launch automatic progression (!pause to pause)." }
+                                { "Message", "[Chocobo Derby] Bets are closed! Bets: {Bets.Pool}g (Jackpot: {Var.derby_jackpot}g) — And they're off! Type !race to launch automatic progression (!pause to pause)." }
                             }
                         }
                     },
@@ -190,6 +215,24 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
         };
     }
 
+    private static Dictionary<string, string> CreateAdvanceParameters(string? laneSource = null) {
+        var parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+            { "TrackLength", "{Var.track_length}" },
+            { "StepSize", "1" },
+            { "EnableHouseCommission", "{Var.enable_house_commission}" },
+            { "HouseRakePercent", "{Var.house_rake_percent}" },
+            { "JackpotVar", "derby_jackpot" },
+            { "HouseBankVar", "derby_house_bank" },
+            { "PersistentJackpotKey", "chocobo_derby_jackpot" },
+            { "PersistentHouseBankKey", "chocobo_derby_house_bank" },
+            { "RolloverOnNoWinner", "true" },
+            { "ResultPrefix", "[Chocobo Derby]" }
+        };
+
+        if (!string.IsNullOrEmpty(laneSource)) parameters["LaneSource"] = laneSource;
+        return parameters;
+    }
+
     private static GameModuleConfig CreateHostDiceModule() {
         return new GameModuleConfig {
             ModuleType = "DiceListener",
@@ -197,11 +240,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
             OnTriggerActions = new List<GameActionConfig> {
                 new GameActionConfig {
                     ActionType = "AdvanceChocoboDerby",
-                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                        { "TrackLength", "{Var.track_length}" },
-                        { "StepSize", "1" },
-                        { "ResultPrefix", "[Chocobo Derby]" }
-                    }
+                    Parameters = CreateAdvanceParameters()
                 }
             }
         };
@@ -215,12 +254,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
             OnTriggerActions = new List<GameActionConfig> {
                 new GameActionConfig {
                     ActionType = "AdvanceChocoboDerby",
-                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                        { "TrackLength", "{Var.track_length}" },
-                        { "LaneSource", "{Event.Arg1}" },
-                        { "StepSize", "1" },
-                        { "ResultPrefix", "[Chocobo Derby]" }
-                    }
+                    Parameters = CreateAdvanceParameters("{Event.Arg1}")
                 }
             }
         };
