@@ -17,7 +17,21 @@ public class RollHostDiceHandler : IGameActionHandler {
         int clampedMax = Math.Clamp(maxRoll, 2, 999);
         int clampedCount = Math.Clamp(count, 1, 5);
 
+        string diceCommand = ResolveDiceCommand(action, context);
+
         for (int i = 0; i < clampedCount; i++)
-            executionService.RequestBroadcast($"/random {clampedMax}");
+            executionService.RequestBroadcast($"{diceCommand} {clampedMax}");
+    }
+
+    private static string ResolveDiceCommand(GameActionConfig action, GameSessionContext context) {
+        if (action.Parameters.TryGetValue("Command", out var rawCmd) && !string.IsNullOrWhiteSpace(rawCmd)) {
+            string trimmed = rawCmd.Trim();
+            if (trimmed.Equals("/dice", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("dice", StringComparison.OrdinalIgnoreCase))
+                return "/dice";
+            if (trimmed.Equals("/random", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("random", StringComparison.OrdinalIgnoreCase))
+                return "/random";
+        }
+
+        return context.BroadcastChannel == GameChatChannel.Party ? "/dice" : "/random";
     }
 }

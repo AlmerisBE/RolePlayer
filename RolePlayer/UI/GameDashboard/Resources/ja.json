@@ -75,6 +75,7 @@
   "host_timer_display": "タイマー: {0}",
   "host_bets_header": "現在のベット (ポット: {0}g)",
   "host_no_active_bets": "現在のベットはありません。",
+  "host_col_player": "プレイヤー",
   "host_bet_target": "対象",
   "host_bet_amount": "賭け金",
   "host_last_payouts_header": "直近の配当結果",

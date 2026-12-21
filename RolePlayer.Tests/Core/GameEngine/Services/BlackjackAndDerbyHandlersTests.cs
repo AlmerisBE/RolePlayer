@@ -149,4 +149,88 @@ public class BlackjackAndDerbyHandlersTests {
         Assert.Equal(0L, context.LastRoundPayouts.First(p => p.PlayerName == "Claire").TotalPayout);
         Assert.Contains("Swiftwing", broadcasts.Last());
     }
+
+    [Theory]
+    [InlineData(GameChatChannel.Party, "/dice 4")]
+    [InlineData(GameChatChannel.Say, "/random 4")]
+    public void ChocoboDerbyTemplate_RaceAndPauseCommands_AutomateRollsEvery5SecondsUntilVictory(
+        GameChatChannel broadcastChannel,
+        string expectedRollCommand) {
+
+        var parser = new BetAmountParser();
+        var handlers = new List<IGameActionHandler> {
+            new ClearBetsHandler(),
+            new PlaceBetHandler(parser),
+            new InitChocoboDerbyHandler(),
+            new AdvanceChocoboDerbyHandler(parser),
+            new BroadcastMessageHandler(),
+            new SetVariableHandler(),
+            new RollHostDiceHandler()
+        };
+
+        var actionService = new GameActionExecutionService(handlers);
+        var evaluator = new RolePlayer.Core.GameEngine.Services.ConditionEvaluatorService(
+            new RolePlayer.Core.Expressions.Services.ExpressionEvaluator());
+        var framework = NSubstitute.Substitute.For<Dalamud.Plugin.Services.IFramework>();
+
+        var nowUtc = new System.DateTime(2026, 1, 1, 12, 0, 0, System.DateTimeKind.Utc);
+        var broadcasts = new List<string>();
+
+        using var engine = new RolePlayer.Core.GameEngine.Engines.StateMachineEngine(
+            evaluator, actionService, framework, () => nowUtc);
+        engine.BroadcastRequested += msg => broadcasts.Add(msg);
+
+        var game = new RolePlayer.Core.GameEngine.Templates.ChocoboDerbyTemplate().Build();
+        game.InitialVariables["track_length"] = 4;
+
+        engine.Initialize(new GameSessionConfig {
+            Game = game,
+            BroadcastChannel = broadcastChannel,
+            ListeningChannels = new HashSet<GameChatChannel> { broadcastChannel }
+        });
+
+        engine.Start();
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Alice", Message = "!bet 10k 1", Channel = broadcastChannel });
+        engine.AdvanceStage();
+        Assert.Equal("Race in Progress", engine.CurrentStageName);
+
+        broadcasts.Clear();
+
+        // !race triggers automatic mode and immediately rolls once
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!race", Channel = broadcastChannel });
+        Assert.Equal("Race in Progress (Auto)", engine.CurrentStageName);
+        Assert.Equal(1, broadcasts.Count(m => m == expectedRollCommand));
+        Assert.Single(engine.RemainingTimers);
+
+        // After 5 seconds, repeating timer triggers another roll
+        nowUtc = nowUtc.AddSeconds(5);
+        framework.Update += NSubstitute.Raise.Event<Dalamud.Plugin.Services.IFramework.OnUpdateDelegate>(framework);
+        Assert.Equal(2, broadcasts.Count(m => m == expectedRollCommand));
+
+        // !pause stops the automatic progression
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!pause", Channel = broadcastChannel });
+        Assert.Equal("Race Paused", engine.CurrentStageName);
+        Assert.Empty(engine.RemainingTimers);
+
+        nowUtc = nowUtc.AddSeconds(15);
+        framework.Update += NSubstitute.Raise.Event<Dalamud.Plugin.Services.IFramework.OnUpdateDelegate>(framework);
+        Assert.Equal(2, broadcasts.Count(m => m == expectedRollCommand));
+
+        // !race resumes automatic progression
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!race", Channel = broadcastChannel });
+        Assert.Equal("Race in Progress (Auto)", engine.CurrentStageName);
+        Assert.Equal(3, broadcasts.Count(m => m == expectedRollCommand));
+
+        // Advance lane 1 to finish line -> transitions to Race Finished and stops timer
+        for (int i = 0; i < 4; i++) {
+            engine.ProcessEvent(new DiceRollGameEvent { Sender = "Host", Roll = 1, MaxRoll = 4, IsLocalPlayer = true });
+        }
+
+        Assert.Equal("Race Finished", engine.CurrentStageName);
+        Assert.Empty(engine.RemainingTimers);
+
+        nowUtc = nowUtc.AddSeconds(15);
+        framework.Update += NSubstitute.Raise.Event<Dalamud.Plugin.Services.IFramework.OnUpdateDelegate>(framework);
+        Assert.Equal(3, broadcasts.Count(m => m == expectedRollCommand));
+    }
 }

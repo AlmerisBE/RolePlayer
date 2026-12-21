@@ -154,6 +154,7 @@ public class StateMachineEngine : IGameEngine {
 
     public void Initialize(GameSessionConfig config) {
         this.config = config;
+        this.context.BroadcastChannel = config.BroadcastChannel;
     }
 
     public void Start() {
@@ -163,6 +164,7 @@ public class StateMachineEngine : IGameEngine {
         this.context.Participants.Clear();
         this.context.ActiveBets.Clear();
         this.context.LastRoundPayouts.Clear();
+        this.context.BroadcastChannel = this.config.BroadcastChannel;
         this.context.CurrentEvent = null;
         this.autoTransitionDepth = 0;
         this.InvalidateSnapshots();
@@ -218,6 +220,13 @@ public class StateMachineEngine : IGameEngine {
             this.actionExecutionService.ExecuteAll(module.OnTriggerActions, this.context);
             this.InvalidateSnapshots();
             if (!this.IsRunning || !ReferenceEquals(this.currentStage, originStage)) return;
+
+            if (IsRepeatingTimer(module) &&
+                this.TryResolveTimerDurationSeconds(module, out int repeatDuration) &&
+                repeatDuration > 0 &&
+                this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context)) {
+                this.activeTimers[module] = nowUtc.AddSeconds(repeatDuration);
+            }
         }
 
         if (this.IsRunning && ReferenceEquals(this.currentStage, originStage)) this.EvaluateTransitions("Auto");
@@ -337,10 +346,7 @@ public class StateMachineEngine : IGameEngine {
         for (int i = 0; i < this.currentStage.ActiveModules.Count; i++) {
             var mod = this.currentStage.ActiveModules[i];
             if (!mod.ModuleType.Equals("TimerListener", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!mod.Parameters.TryGetValue("DurationSeconds", out var durStr)) continue;
-
-            string resolvedDur = this.ResolveStringVariables(durStr);
-            if (int.TryParse(resolvedDur, out int duration)) this.activeTimers[mod] = nowUtc.AddSeconds(duration);
+            if (this.TryResolveTimerDurationSeconds(mod, out int duration)) this.activeTimers[mod] = nowUtc.AddSeconds(duration);
         }
 
         this.StageChanged?.Invoke();
@@ -360,6 +366,19 @@ public class StateMachineEngine : IGameEngine {
         finally {
             this.autoTransitionDepth--;
         }
+    }
+
+    private bool TryResolveTimerDurationSeconds(GameModuleConfig module, out int duration) {
+        duration = 0;
+        if (!module.Parameters.TryGetValue("DurationSeconds", out var durStr)) return false;
+
+        string resolvedDur = this.ResolveStringVariables(durStr);
+        return int.TryParse(resolvedDur, out duration);
+    }
+
+    private static bool IsRepeatingTimer(GameModuleConfig module) {
+        return module.Parameters.TryGetValue("Repeat", out var repeatStr) &&
+               repeatStr.Equals("true", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool EvaluateTransitions(string triggerType) {

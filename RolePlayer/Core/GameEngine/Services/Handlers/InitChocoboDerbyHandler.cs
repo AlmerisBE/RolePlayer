@@ -37,6 +37,7 @@ public class InitChocoboDerbyHandler : IGameActionHandler {
         context.Variables["derby_winner_lane"] = 0;
         context.Variables["derby_winner_name"] = string.Empty;
         context.Variables["derby_has_winner"] = false;
+        context.Variables["derby_auto_running"] = false;
         context.LastRoundPayouts.Clear();
 
         string prefix = action.Parameters.TryGetValue("ResultPrefix", out var pfx) && !string.IsNullOrWhiteSpace(pfx)

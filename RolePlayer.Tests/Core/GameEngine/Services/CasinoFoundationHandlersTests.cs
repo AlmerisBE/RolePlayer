@@ -108,6 +108,30 @@ public class CasinoFoundationHandlersTests {
     }
 
     [Fact]
+    public void RollHostDice_SelectsDiceForPartyAndRandomForOtherChannels() {
+        var exec = this.CreateExecutionService(out var broadcasts);
+
+        var partyContext = new GameSessionContext { BroadcastChannel = GameChatChannel.Party };
+        exec.Execute(new GameActionConfig {
+            ActionType = "RollHostDice",
+            Parameters = new Dictionary<string, string> { { "MaxRoll", "4" }, { "Count", "1" } }
+        }, partyContext);
+
+        var sayContext = new GameSessionContext { BroadcastChannel = GameChatChannel.Say };
+        exec.Execute(new GameActionConfig {
+            ActionType = "RollHostDice",
+            Parameters = new Dictionary<string, string> { { "MaxRoll", "4" }, { "Count", "1" } }
+        }, sayContext);
+
+        exec.Execute(new GameActionConfig {
+            ActionType = "RollHostDice",
+            Parameters = new Dictionary<string, string> { { "MaxRoll", "4" }, { "Count", "1" }, { "Command", "/dice" } }
+        }, sayContext);
+
+        Assert.Equal(new[] { "/dice 4", "/random 4", "/dice 4" }, broadcasts);
+    }
+
+    [Fact]
     public void PersistentStateAndCompoundConditions_PersistJackpotAndEvaluateHostAndChatTokens() {
         string tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(tempDir);

@@ -47,6 +47,7 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
         context.Variables["derby_winner_lane"] = targetLane;
         context.Variables["derby_winner_name"] = racerName;
         context.Variables["derby_has_winner"] = true;
+        context.Variables["derby_auto_running"] = false;
 
         long totalPool = context.TotalPoolAmount;
         string laneKey = targetLane.ToString(CultureInfo.InvariantCulture);

@@ -107,4 +107,59 @@ public class StateMachineEngineTests {
         expiredActionService.Received(1).ExecuteAll(Arg.Any<IEnumerable<GameActionConfig>>(), Arg.Any<GameSessionContext>());
         Assert.Empty(expiredTimerEngine.RemainingTimers);
     }
+
+    [Fact]
+    public void OnFrameworkUpdate_WithRepeatingTimerListener_ReschedulesUntilStageChanges() {
+        var evaluator = Substitute.For<IConditionEvaluatorService>();
+        evaluator.EvaluateAll(Arg.Any<IEnumerable<string>>(), Arg.Any<GameSessionContext>()).Returns(true);
+
+        var actionService = Substitute.For<IGameActionExecutionService>();
+        var framework = Substitute.For<IFramework>();
+        var nowUtc = new System.DateTime(2026, 1, 1, 12, 0, 0, System.DateTimeKind.Utc);
+
+        using var engine = new StateMachineEngine(evaluator, actionService, framework, () => nowUtc);
+        engine.Initialize(new GameSessionConfig {
+            Game = new GameDefinition {
+                Name = "Repeating Timer Test",
+                Stages = new List<GameStage> {
+                    new GameStage {
+                        Id = "loop",
+                        Name = "Loop",
+                        ActiveModules = new List<GameModuleConfig> {
+                            new GameModuleConfig {
+                                ModuleType = "TimerListener",
+                                Parameters = new Dictionary<string, string> {
+                                    { "DurationSeconds", "5" },
+                                    { "Repeat", "true" }
+                                },
+                                OnTriggerActions = new List<GameActionConfig> {
+                                    new GameActionConfig { ActionType = "RollHostDice" }
+                                }
+                            }
+                        },
+                        Transitions = new List<GameTransition> {
+                            new GameTransition { TargetStageId = "done", TriggerType = "Manual" }
+                        }
+                    },
+                    new GameStage { Id = "done", Name = "Done" }
+                }
+            }
+        });
+
+        engine.Start();
+        actionService.ClearReceivedCalls();
+
+        nowUtc = nowUtc.AddSeconds(5);
+        framework.Update += Raise.Event<IFramework.OnUpdateDelegate>(framework);
+        actionService.Received(1).ExecuteAll(Arg.Any<IEnumerable<GameActionConfig>>(), Arg.Any<GameSessionContext>());
+        Assert.Single(engine.RemainingTimers);
+
+        nowUtc = nowUtc.AddSeconds(5);
+        framework.Update += Raise.Event<IFramework.OnUpdateDelegate>(framework);
+        actionService.Received(2).ExecuteAll(Arg.Any<IEnumerable<GameActionConfig>>(), Arg.Any<GameSessionContext>());
+        Assert.Single(engine.RemainingTimers);
+
+        engine.AdvanceStage();
+        Assert.Empty(engine.RemainingTimers);
+    }
 }

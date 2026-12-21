@@ -17,5 +17,6 @@ public class GameSessionContext {
         }
     }
 
+    public GameChatChannel BroadcastChannel { get; set; } = GameChatChannel.Say;
     public GameEvent? CurrentEvent { get; set; }
 }
