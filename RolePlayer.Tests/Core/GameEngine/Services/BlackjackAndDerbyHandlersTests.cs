@@ -151,7 +151,9 @@ public class BlackjackAndDerbyHandlersTests {
     }
 
     [Theory]
-    [InlineData(GameChatChannel.Party, "/dice 4")]
+    [InlineData(GameChatChannel.Party, "/dice party 4")]
+    [InlineData(GameChatChannel.Alliance, "/dice alliance 4")]
+    [InlineData(GameChatChannel.FreeCompany, "/dice freecompany 4")]
     [InlineData(GameChatChannel.Say, "/random 4")]
     public void ChocoboDerbyTemplate_RaceAndPauseCommands_AutomateRollsEvery5SecondsUntilVictory(
         GameChatChannel broadcastChannel,

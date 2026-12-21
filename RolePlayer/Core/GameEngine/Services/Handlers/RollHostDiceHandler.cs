@@ -26,12 +26,23 @@ public class RollHostDiceHandler : IGameActionHandler {
     private static string ResolveDiceCommand(GameActionConfig action, GameSessionContext context) {
         if (action.Parameters.TryGetValue("Command", out var rawCmd) && !string.IsNullOrWhiteSpace(rawCmd)) {
             string trimmed = rawCmd.Trim();
-            if (trimmed.Equals("/dice", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("dice", StringComparison.OrdinalIgnoreCase))
-                return "/dice";
             if (trimmed.Equals("/random", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("random", StringComparison.OrdinalIgnoreCase))
                 return "/random";
+            if (trimmed.Equals("/dice", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("dice", StringComparison.OrdinalIgnoreCase))
+                return GetDiceCommandForChannel(context.BroadcastChannel) ?? "/dice";
+            if (trimmed.StartsWith("/dice ", StringComparison.OrdinalIgnoreCase))
+                return trimmed;
         }
 
-        return context.BroadcastChannel == GameChatChannel.Party ? "/dice" : "/random";
+        return GetDiceCommandForChannel(context.BroadcastChannel) ?? "/random";
+    }
+
+    private static string? GetDiceCommandForChannel(GameChatChannel channel) {
+        return channel switch {
+            GameChatChannel.Party => "/dice party",
+            GameChatChannel.Alliance => "/dice alliance",
+            GameChatChannel.FreeCompany => "/dice freecompany",
+            _ => null
+        };
     }
 }

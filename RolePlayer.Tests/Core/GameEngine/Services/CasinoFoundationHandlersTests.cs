@@ -108,27 +108,36 @@ public class CasinoFoundationHandlersTests {
     }
 
     [Fact]
-    public void RollHostDice_SelectsDiceForPartyAndRandomForOtherChannels() {
+    public void RollHostDice_SelectsDiceForSupportedChannelsAndRandomOtherwise() {
         var exec = this.CreateExecutionService(out var broadcasts);
-
-        var partyContext = new GameSessionContext { BroadcastChannel = GameChatChannel.Party };
-        exec.Execute(new GameActionConfig {
+        var rollAction = new GameActionConfig {
             ActionType = "RollHostDice",
             Parameters = new Dictionary<string, string> { { "MaxRoll", "4" }, { "Count", "1" } }
-        }, partyContext);
+        };
 
-        var sayContext = new GameSessionContext { BroadcastChannel = GameChatChannel.Say };
+        exec.Execute(rollAction, new GameSessionContext { BroadcastChannel = GameChatChannel.Party });
+        exec.Execute(rollAction, new GameSessionContext { BroadcastChannel = GameChatChannel.Alliance });
+        exec.Execute(rollAction, new GameSessionContext { BroadcastChannel = GameChatChannel.FreeCompany });
+        exec.Execute(rollAction, new GameSessionContext { BroadcastChannel = GameChatChannel.Say });
+        exec.Execute(rollAction, new GameSessionContext { BroadcastChannel = GameChatChannel.Yell });
+        exec.Execute(rollAction, new GameSessionContext { BroadcastChannel = GameChatChannel.Shout });
+
         exec.Execute(new GameActionConfig {
             ActionType = "RollHostDice",
-            Parameters = new Dictionary<string, string> { { "MaxRoll", "4" }, { "Count", "1" } }
-        }, sayContext);
+            Parameters = new Dictionary<string, string> { { "MaxRoll", "4" }, { "Count", "1" }, { "Command", "/dice freecompany" } }
+        }, new GameSessionContext { BroadcastChannel = GameChatChannel.Say });
 
-        exec.Execute(new GameActionConfig {
-            ActionType = "RollHostDice",
-            Parameters = new Dictionary<string, string> { { "MaxRoll", "4" }, { "Count", "1" }, { "Command", "/dice" } }
-        }, sayContext);
-
-        Assert.Equal(new[] { "/dice 4", "/random 4", "/dice 4" }, broadcasts);
+        Assert.Equal(
+            new[] {
+                "/dice party 4",
+                "/dice alliance 4",
+                "/dice freecompany 4",
+                "/random 4",
+                "/random 4",
+                "/random 4",
+                "/dice freecompany 4"
+            },
+            broadcasts);
     }
 
     [Fact]

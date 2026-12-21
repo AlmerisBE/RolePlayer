@@ -100,7 +100,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "race_auto",
                     Name = "Race in Progress (Auto)",
-                    GmDescription = "Automatic rolls are running every 5s (using /dice in Party or /random otherwise). Type !pause in chat to pause the race.",
+                    GmDescription = "Automatic rolls are running every 5s (using /dice in Party, Alliance or Free Company, or /random otherwise). Type !pause in chat to pause the race.",
                     OnEnterActions = new List<GameActionConfig> {
                         new GameActionConfig {
                             ActionType = "BroadcastMessage",
