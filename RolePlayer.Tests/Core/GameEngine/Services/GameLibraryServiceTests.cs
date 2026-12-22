@@ -100,6 +100,25 @@ public class GameLibraryServiceTests : IDisposable {
         Assert.NotEqual(game.Id, games.First(g => g.Name == "Original Game (Copy)").Id);
     }
 
+    [Fact]
+    public void ReloadLibrary_IgnoresPersistentVariablesAndUnnamedJsonFiles() {
+        var service = new GameLibraryService(this.mockPluginInterface, this.mockLogger, this.mockTemplateProvider, this.mockConfigService);
+        service.SaveGame(new GameDefinition { Name = "Valid Game" });
+
+        File.WriteAllText(
+            Path.Combine(service.LibraryDirectory, "PersistentVariables.json"),
+            "{\"chocobo_derby_jackpot\":\"9000\",\"chocobo_derby_house_bank\":\"1000\"}");
+        File.WriteAllText(
+            Path.Combine(service.LibraryDirectory, "Unnamed.json"),
+            "{\"Name\":\"   \"}");
+
+        service.ReloadLibrary();
+
+        var games = service.GetAvailableGames().ToList();
+        Assert.Single(games);
+        Assert.Equal("Valid Game", games[0].Name);
+    }
+
     public void Dispose() {
         if (Directory.Exists(this.tempDirectory)) Directory.Delete(this.tempDirectory, true);
     }

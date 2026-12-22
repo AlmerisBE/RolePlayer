@@ -73,6 +73,8 @@ public class GameLibraryService : IGameLibraryService {
         }
     }
 
+    private const string PersistentVariablesFileName = "PersistentVariables.json";
+
     public void ReloadLibrary() {
         this.cachedGames.Clear();
         this.filePaths.Clear();
@@ -82,10 +84,12 @@ public class GameLibraryService : IGameLibraryService {
         var files = Directory.GetFiles(this.LibraryDirectory, "*.json");
 
         foreach (var file in files) {
+            if (Path.GetFileName(file).Equals(PersistentVariablesFileName, StringComparison.OrdinalIgnoreCase)) continue;
+
             try {
                 var json = File.ReadAllText(file);
                 var game = JsonSerializer.Deserialize<GameDefinition>(json);
-                if (game != null) {
+                if (game != null && !string.IsNullOrWhiteSpace(game.Name)) {
                     this.cachedGames.Add(game);
                     this.filePaths[game.Id] = file;
                 }
