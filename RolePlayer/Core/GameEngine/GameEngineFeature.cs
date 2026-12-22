@@ -59,6 +59,7 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IGameActionHandler, SavePersistentVariableHandler>();
         services.AddSingleton<IGameActionHandler, ResolveRouletteHandler>();
         services.AddSingleton<IGameActionHandler, ResolveSlots777Handler>();
+        services.AddSingleton<IGameActionHandler, Slots777LedgerHandler>();
         services.AddSingleton<IGameActionHandler, ResolveCasinoBlackjackHandler>();
         services.AddSingleton<IGameActionHandler, InitChocoboDerbyHandler>();
         services.AddSingleton<IGameActionHandler, AdvanceChocoboDerbyHandler>();

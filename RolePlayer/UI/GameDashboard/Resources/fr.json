@@ -86,5 +86,7 @@
   "host_ledger_balance": "Solde net",
   "host_ledger_settle_tooltip": "Marquer ce joueur comme soldé (remet son solde à 0g)",
   "host_ledger_reset_all": "Réinitialiser le bilan de session",
-  "host_ledger_empty": "Aucun solde enregistré pour le moment."
+  "host_ledger_empty": "Aucun solde enregistré pour le moment.",
+  "host_ledger_bank_pays": "Banque paie +{0}g",
+  "host_ledger_player_owes": "Doit {0}g"
 }

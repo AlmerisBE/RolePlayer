@@ -86,5 +86,7 @@
   "host_ledger_balance": "Nettosaldo",
   "host_ledger_settle_tooltip": "Diesen Spieler als ausgeglichen markieren (Saldo auf 0g setzen)",
   "host_ledger_reset_all": "Sitzungsbilanz zurücksetzen",
-  "host_ledger_empty": "Noch keine abgeschlossenen Rennbilanzen."
+  "host_ledger_empty": "Noch keine Salden erfasst.",
+  "host_ledger_bank_pays": "Bank zahlt +{0}g",
+  "host_ledger_player_owes": "Schuldet {0}g"
 }

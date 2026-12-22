@@ -12,7 +12,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
         return new GameDefinition {
             Name = "Emote Slots 777",
             Author = "Almeris",
-            Description = "Players pull the slot lever repeatedly by performing emote ID 16 (/wave), and can change their stake anytime via !bet <amount> or !spin <amount>.",
+            Description = "Players pull the slot lever repeatedly by performing emote ID 28 (/poke), can change their stake anytime via !bet <amount> or !spin <amount>, and settle cumulative balances via !balance and !cashout [player].",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -21,23 +21,26 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
             InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) {
                 { "jackpot", 100000L },
                 { "jackpot_contribution", 5000L },
-                { "lever_emote_id", 16 },
+                { "lever_emote_id", 28 },
                 { "default_stake", 10000L },
+                { "slots_house_bank", 0L },
+                { "slots_session_house_bank", 0L },
                 { "slots_active_player", "" },
                 { "slots_lever_pulled", false },
                 { "slots_last_reels", "" },
                 { "slots_last_payout", 0L }
             },
             ExposedVariables = new List<GameVariableDefinition> {
-                new GameVariableDefinition { Key = "lever_emote_id", Label = "Lever Emote ID (Default: 16 /wave)", Type = "Emote" },
+                new GameVariableDefinition { Key = "lever_emote_id", Label = "Lever Emote ID (Default: 28 /poke)", Type = "Emote" },
                 new GameVariableDefinition { Key = "default_stake", Label = "Default Spin Stake (Gil)", Type = "Number" },
-                new GameVariableDefinition { Key = "jackpot_contribution", Label = "Jackpot Contribution Per Spin (Gil)", Type = "Number" }
+                new GameVariableDefinition { Key = "jackpot_contribution", Label = "Jackpot Contribution Per Spin (Gil)", Type = "Number" },
+                new GameVariableDefinition { Key = "slots_house_bank", Label = "Bank Total Earnings (Gil)", Type = "Number" }
             },
             Stages = new List<GameStage> {
                 new GameStage {
                     Id = "init_jackpot",
                     Name = "Load Persistent Jackpot",
-                    GmDescription = "Loads the saved progressive jackpot from disk and enters ready state.",
+                    GmDescription = "Loads the saved progressive jackpot and bank ledger from disk and enters ready state.",
                     OnEnterActions = new List<GameActionConfig> {
                         new GameActionConfig {
                             ActionType = "LoadPersistentVariable",
@@ -48,9 +51,17 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                             }
                         },
                         new GameActionConfig {
+                            ActionType = "LoadPersistentVariable",
+                            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                { "Key", "emote_slots_777_house_bank" },
+                                { "TargetVar", "slots_house_bank" },
+                                { "DefaultValue", "0" }
+                            }
+                        },
+                        new GameActionConfig {
                             ActionType = "BroadcastMessage",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                { "Message", "[Slots 777] Online! Jackpot: {Var.jackpot}g. Pull the lever emote to spin ({Var.default_stake}g), or set your stake with !bet <amount>!" }
+                                { "Message", "[Slots 777] Online! Jackpot: {Var.jackpot}g. Use /poke (or configured lever emote) to spin ({Var.default_stake}g), set your stake with !bet <amount>, or check !balance / !cashout!" }
                             }
                         }
                     },
@@ -61,7 +72,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                 new GameStage {
                     Id = "waiting_for_player",
                     Name = "Waiting For Lever Pull",
-                    GmDescription = "Players pull the lever emote repeatedly to spin, or use !bet <amount> / !spin <amount> (!clearbet to reset) between pulls.",
+                    GmDescription = "Players use /poke (default lever emote) repeatedly to spin, or !bet <amount> / !spin <amount> (!clearbet to reset). Use !balance to view cumulative session exchanges and !cashout [player] to settle.",
                     ActiveModules = new List<GameModuleConfig> {
                         BuildStakeCommandModule("!bet"),
                         BuildStakeCommandModule("!spin"),
@@ -89,6 +100,8 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                 }
                             }
                         },
+                        CreateLedgerSummaryModule(),
+                        CreateCashoutModule(),
                         new GameModuleConfig {
                             ModuleType = "EmoteListener",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "EmoteId", "{Var.lever_emote_id}" } },
@@ -144,6 +157,8 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                         { "JackpotContribution", "{Var.jackpot_contribution}" },
                                         { "JackpotResetValue", "100000" },
                                         { "PersistentJackpotKey", "emote_slots_777_jackpot" },
+                                        { "HouseBankVar", "slots_house_bank" },
+                                        { "PersistentHouseBankKey", "emote_slots_777_house_bank" },
                                         { "ClearPlayerVar", "slots_active_player" },
                                         { "ClearLeverVar", "slots_lever_pulled" },
                                         { "TripleMultiplier", "10" },
@@ -180,6 +195,38 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                         { "TargetVar", "slots_active_player" },
                         { "Value", "{Event.Sender}" }
+                    }
+                }
+            }
+        };
+    }
+
+    private static GameModuleConfig CreateLedgerSummaryModule() {
+        return new GameModuleConfig {
+            ModuleType = "ChatListener",
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!balance" } },
+            OnTriggerActions = new List<GameActionConfig> {
+                new GameActionConfig {
+                    ActionType = "Slots777Ledger",
+                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "Mode", "Summary" },
+                        { "ResultPrefix", "[Slots 777]" }
+                    }
+                }
+            }
+        };
+    }
+
+    private static GameModuleConfig CreateCashoutModule() {
+        return new GameModuleConfig {
+            ModuleType = "ChatListener",
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!cashout" } },
+            OnTriggerActions = new List<GameActionConfig> {
+                new GameActionConfig {
+                    ActionType = "Slots777Ledger",
+                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                        { "Mode", "Cashout" },
+                        { "ResultPrefix", "[Slots 777]" }
                     }
                 }
             }

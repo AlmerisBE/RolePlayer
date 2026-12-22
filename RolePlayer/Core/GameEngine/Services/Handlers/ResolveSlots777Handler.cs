@@ -128,18 +128,54 @@ public class ResolveSlots777Handler : IGameActionHandler {
             if (!string.IsNullOrEmpty(leverVarKey)) context.Variables[leverVarKey] = false;
         }
 
-        context.Variables["slots_last_reels"] = displayReels;
-        context.Variables["slots_last_player"] = playerName;
-        context.Variables["slots_last_payout"] = totalPayout;
-
-        context.LastRoundPayouts.Clear();
-        context.LastRoundPayouts.Add(new PayoutRecord {
+        var record = new PayoutRecord {
             PlayerName = playerName,
             BetDescription = $"[{displayReels}]",
             StakeAmount = stake,
             TotalPayout = totalPayout,
             OutcomeLabel = outcomeLabel
-        });
+        };
+
+        if (!context.Variables.TryGetValue("__slots_player_ledger", out var ledgerObj) || ledgerObj is not Dictionary<string, long> playerLedger) {
+            playerLedger = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            context.Variables["__slots_player_ledger"] = playerLedger;
+        }
+
+        playerLedger.TryGetValue(playerName, out long previousBalance);
+        long updatedBalance = previousBalance + record.NetProfit;
+        playerLedger[playerName] = updatedBalance;
+
+        long bankDelta = -record.NetProfit;
+        long updatedSessionBank = ReadVariableLong(context, "slots_session_house_bank", 0L) + bankDelta;
+        context.Variables["slots_session_house_bank"] = updatedSessionBank;
+
+        string houseBankVar = action.Parameters.TryGetValue("HouseBankVar", out var rawBankVar)
+            ? ExtractVariableKey(rawBankVar)
+            : string.Empty;
+
+        if (!string.IsNullOrEmpty(houseBankVar)) {
+            long updatedHouseBank = ReadVariableLong(context, houseBankVar, 0L) + bankDelta;
+            context.Variables[houseBankVar] = updatedHouseBank;
+
+            if (this.persistentState != null &&
+                action.Parameters.TryGetValue("PersistentHouseBankKey", out var persistBankKey) &&
+                !string.IsNullOrWhiteSpace(persistBankKey)) {
+
+                string resolvedBankKey = executionService.FormatString(persistBankKey, context).Trim();
+                if (!string.IsNullOrEmpty(resolvedBankKey)) {
+                    this.persistentState.SetValue(resolvedBankKey, updatedHouseBank.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+        }
+
+        context.Variables["slots_last_reels"] = displayReels;
+        context.Variables["slots_last_player"] = playerName;
+        context.Variables["slots_last_payout"] = totalPayout;
+        context.Variables["slots_last_net"] = record.NetProfit;
+        context.Variables["slots_last_player_balance"] = updatedBalance;
+
+        context.LastRoundPayouts.Clear();
+        context.LastRoundPayouts.Add(record);
 
         bool keepStake = GetBoolParam(action, "KeepStake", false);
         if (!keepStake) context.ActiveBets.RemoveAll(b => b.PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase));
@@ -149,13 +185,28 @@ public class ResolveSlots777Handler : IGameActionHandler {
             ? pfx
             : "[Slots 777]";
 
+        string netText = this.FormatSignedAmount(record.NetProfit);
+        string balanceText = this.FormatBalanceSummary(updatedBalance);
+
         string broadcast = isJackpot
-            ? $"{prefix} {playerName} pulled [ {displayReels} ] -> JACKPOT! Wins {this.amountParser.Format(totalPayout)}g!"
+            ? $"{prefix} {playerName} pulled [ {displayReels} ] -> JACKPOT! Wins {this.amountParser.Format(totalPayout)}g ({netText}) | Balance: {balanceText}"
             : (totalPayout > 0
-                ? $"{prefix} {playerName} pulled [ {displayReels} ] -> {outcomeLabel}! Wins {this.amountParser.Format(totalPayout)}g."
-                : $"{prefix} {playerName} pulled [ {displayReels} ] -> No match. Jackpot is now {this.amountParser.Format(updatedJackpot)}g!");
+                ? $"{prefix} {playerName} pulled [ {displayReels} ] -> {outcomeLabel}! Wins {this.amountParser.Format(totalPayout)}g ({netText}) | Balance: {balanceText}"
+                : $"{prefix} {playerName} pulled [ {displayReels} ] -> No match ({netText}). Jackpot is now {this.amountParser.Format(updatedJackpot)}g! | Balance: {balanceText}");
 
         executionService.RequestBroadcast(broadcast);
+    }
+
+    private string FormatSignedAmount(long amount) {
+        if (amount > 0) return $"+{this.amountParser.Format(amount)}g";
+        if (amount < 0) return $"-{this.amountParser.Format(Math.Abs(amount))}g";
+        return "0g";
+    }
+
+    private string FormatBalanceSummary(long balance) {
+        if (balance > 0) return $"+{this.amountParser.Format(balance)}g (Bank pays)";
+        if (balance < 0) return $"-{this.amountParser.Format(Math.Abs(balance))}g (Owes Bank)";
+        return "0g (Settled)";
     }
 
     private string ResolvePlayerName(GameActionConfig action, GameSessionContext context, IGameActionExecutionService executionService) {

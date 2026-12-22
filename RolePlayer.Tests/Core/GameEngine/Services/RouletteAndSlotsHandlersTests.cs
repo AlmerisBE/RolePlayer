@@ -26,7 +26,8 @@ public class RouletteAndSlotsHandlersTests {
             new LoadPersistentVariableHandler(stateService),
             new SavePersistentVariableHandler(stateService),
             new ResolveRouletteHandler(parser),
-            new ResolveSlots777Handler(parser)
+            new ResolveSlots777Handler(parser, stateService),
+            new Slots777LedgerHandler(parser)
         };
 
         var exec = new GameActionExecutionService(handlers);
@@ -118,6 +119,8 @@ public class RouletteAndSlotsHandlersTests {
                 { "JackpotVar", "jackpot" },
                 { "JackpotContribution", "{Var.contribution}" },
                 { "JackpotResetValue", "100000" },
+                { "HouseBankVar", "slots_house_bank" },
+                { "PersistentHouseBankKey", "emote_slots_777_house_bank" },
                 { "TripleMultiplier", "10" },
                 { "PairMultiplier", "2" }
             }
@@ -128,7 +131,7 @@ public class RouletteAndSlotsHandlersTests {
             Parameters = new Dictionary<string, string> { { "Key", "emote_slots_777_jackpot" }, { "SourceVar", "jackpot" } }
         };
 
-        // Three rolls of 7 -> 777 Jackpot (10 * 20,000 + 250,000 = 450,000g)
+        // Three rolls of 7 -> 777 Jackpot (10 * 20,000 + 250,000 = 450,000g; net = +430,000g)
         context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = 7, MaxRoll = 7, IsLocalPlayer = true };
         exec.Execute(resolveSlots, context);
         exec.Execute(resolveSlots, context);
@@ -139,7 +142,118 @@ public class RouletteAndSlotsHandlersTests {
         Assert.Equal(450_000L, context.LastRoundPayouts[0].TotalPayout);
         Assert.Equal("JACKPOT 777", context.LastRoundPayouts[0].OutcomeLabel);
         Assert.Equal(100_000L, context.Variables["jackpot"]);
+        Assert.Equal(-430_000L, context.Variables["slots_session_house_bank"]);
+        Assert.Equal(-430_000L, context.Variables["slots_house_bank"]);
+
+        var ledger = Assert.IsType<Dictionary<string, long>>(context.Variables["__slots_player_ledger"]);
+        Assert.Equal(430_000L, ledger["Ysaline"]);
+
         persistentState.Received(1).SetValue("emote_slots_777_jackpot", "100000");
+        persistentState.Received(1).SetValue("emote_slots_777_house_bank", "-430000");
         Assert.Contains("JACKPOT", broadcasts.Last());
+        Assert.Contains("+430,000g (Bank pays)", broadcasts.Last());
+    }
+
+    [Fact]
+    public void Slots777Ledger_TracksCumulativeWinsLossesBankExchangesAndCashouts() {
+        var persistentState = Substitute.For<IGamePersistentStateService>();
+        var exec = CreateExecutionService(out var broadcasts, persistentState);
+        var context = new GameSessionContext();
+
+        context.Variables["jackpot"] = 100_000L;
+        context.Variables["slots_house_bank"] = 0L;
+        context.Variables["slots_session_house_bank"] = 0L;
+
+        var resolveSlots = new GameActionConfig {
+            ActionType = "ResolveSlots777",
+            Parameters = new Dictionary<string, string> {
+                { "ReelSize", "7" },
+                { "ReelCount", "3" },
+                { "PlayerVar", "{Var.slots_active_player}" },
+                { "JackpotVar", "jackpot" },
+                { "JackpotContribution", "5000" },
+                { "JackpotResetValue", "100000" },
+                { "HouseBankVar", "slots_house_bank" },
+                { "PersistentHouseBankKey", "emote_slots_777_house_bank" },
+                { "TripleMultiplier", "10" },
+                { "PairMultiplier", "2" }
+            }
+        };
+
+        void RunSpin(string player, long stake, int r1, int r2, int r3) {
+            context.Variables["slots_active_player"] = player;
+            context.ActiveBets.Clear();
+            context.ActiveBets.Add(new PlayerBet { PlayerName = player, Amount = stake, TargetOption = "spin" });
+            context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = r1, MaxRoll = 7, IsLocalPlayer = true };
+            exec.Execute(resolveSlots, context);
+            context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = r2, MaxRoll = 7, IsLocalPlayer = true };
+            exec.Execute(resolveSlots, context);
+            context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = r3, MaxRoll = 7, IsLocalPlayer = true };
+            exec.Execute(resolveSlots, context);
+        }
+
+        // Spin 1: Alice loses 20k -> Alice -20k, Bank +20k
+        RunSpin("Alice", 20_000L, 1, 2, 3);
+        Assert.Contains("-20,000g (Owes Bank)", broadcasts.Last());
+
+        // Spin 2: Alice wins Pair (2x) on 20k -> +20k net -> Alice 0g (Settled), Bank 0g
+        RunSpin("Alice", 20_000L, 4, 4, 2);
+        Assert.Contains("0g (Settled)", broadcasts.Last());
+
+        // Spin 3: Alice wins Pair (2x) on 50k -> +50k net -> Alice +50k, Bank -50k
+        RunSpin("Alice", 50_000L, 5, 5, 1);
+        Assert.Contains("+50,000g (Bank pays)", broadcasts.Last());
+
+        // Spin 4: Bob loses 15k -> Bob -15k, Bank -35k
+        RunSpin("Bob", 15_000L, 1, 3, 6);
+        Assert.Contains("-15,000g (Owes Bank)", broadcasts.Last());
+
+        var ledger = Assert.IsType<Dictionary<string, long>>(context.Variables["__slots_player_ledger"]);
+        Assert.Equal(50_000L, ledger["Alice"]);
+        Assert.Equal(-15_000L, ledger["Bob"]);
+        Assert.Equal(-35_000L, context.Variables["slots_session_house_bank"]);
+        Assert.Equal(-35_000L, context.Variables["slots_house_bank"]);
+
+        // !balance broadcasts cumulative ledger for all unsettled players and bank
+        context.CurrentEvent = new ChatGameEvent { Sender = "Host", Message = "!balance" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "Slots777Ledger",
+            Parameters = new Dictionary<string, string> { { "Mode", "Summary" } }
+        }, context);
+
+        Assert.Contains("Alice: +50,000g (Bank pays)", broadcasts.Last());
+        Assert.Contains("Bob: -15,000g (Owes Bank)", broadcasts.Last());
+        Assert.Contains("Bank: -35,000g", broadcasts.Last());
+
+        // !balance Alice targets only Alice
+        context.CurrentEvent = new ChatGameEvent { Sender = "Host", Message = "!balance Alice" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "Slots777Ledger",
+            Parameters = new Dictionary<string, string> { { "Mode", "Summary" } }
+        }, context);
+
+        Assert.Contains("Balance Alice: Bank pays +50,000g.", broadcasts.Last());
+
+        // !cashout Bob settles Bob only, keeping Alice's +50k and Bank's -35k
+        context.CurrentEvent = new ChatGameEvent { Sender = "Host", Message = "!cashout Bob" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "Slots777Ledger",
+            Parameters = new Dictionary<string, string> { { "Mode", "Cashout" } }
+        }, context);
+
+        Assert.Contains("Cashout Bob: Player owes 15,000g to Bank (balance reset to 0g).", broadcasts.Last());
+        Assert.Equal(0L, ledger["Bob"]);
+        Assert.Equal(50_000L, ledger["Alice"]);
+
+        // !balance now omits Bob and still shows Alice and Bank
+        context.CurrentEvent = new ChatGameEvent { Sender = "Host", Message = "!balance" };
+        exec.Execute(new GameActionConfig {
+            ActionType = "Slots777Ledger",
+            Parameters = new Dictionary<string, string> { { "Mode", "Summary" } }
+        }, context);
+
+        Assert.Contains("Alice: +50,000g (Bank pays)", broadcasts.Last());
+        Assert.DoesNotContain("Bob:", broadcasts.Last());
+        Assert.Contains("Bank: -35,000g", broadcasts.Last());
     }
 }

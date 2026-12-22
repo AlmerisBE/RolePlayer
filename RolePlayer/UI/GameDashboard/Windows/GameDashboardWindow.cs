@@ -227,15 +227,26 @@ public class GameDashboardWindow : Window {
 
     private void DrawSessionLedgerSection() {
         var vars = this.presenter.ActiveVariables;
-        bool hasLedgerVar = vars.TryGetValue("__derby_player_ledger", out var ledgerObj) && ledgerObj is Dictionary<string, long>;
-        bool hasBankVar = vars.ContainsKey("derby_session_house_bank") || vars.ContainsKey("derby_house_bank");
+        bool isSlotsLedger = vars.ContainsKey("__slots_player_ledger") ||
+                             vars.ContainsKey("slots_session_house_bank") ||
+                             vars.ContainsKey("slots_house_bank");
+        bool isDerbyLedger = !isSlotsLedger && (
+                             vars.ContainsKey("__derby_player_ledger") ||
+                             vars.ContainsKey("derby_session_house_bank") ||
+                             vars.ContainsKey("derby_house_bank"));
 
-        if (!hasLedgerVar && !hasBankVar) return;
+        if (!isSlotsLedger && !isDerbyLedger) return;
 
+        string ledgerKey = isSlotsLedger ? "__slots_player_ledger" : "__derby_player_ledger";
+        string sessionBankKey = isSlotsLedger ? "slots_session_house_bank" : "derby_session_house_bank";
+        string totalBankKey = isSlotsLedger ? "slots_house_bank" : "derby_house_bank";
+        string jackpotKey = isSlotsLedger ? "jackpot" : "derby_jackpot";
+
+        bool hasLedgerVar = vars.TryGetValue(ledgerKey, out var ledgerObj) && ledgerObj is Dictionary<string, long>;
         var ledger = hasLedgerVar ? (Dictionary<string, long>)ledgerObj! : null;
-        long sessionBank = ReadVarLong(vars, "derby_session_house_bank");
-        long totalBank = ReadVarLong(vars, "derby_house_bank");
-        long jackpot = ReadVarLong(vars, "derby_jackpot");
+        long sessionBank = ReadVarLong(vars, sessionBankKey);
+        long totalBank = ReadVarLong(vars, totalBankKey);
+        long jackpot = ReadVarLong(vars, jackpotKey);
 
         ImGui.Spacing();
         ImGui.Separator();
@@ -246,8 +257,8 @@ public class GameDashboardWindow : Window {
             new Vector4(0.95f, 0.80f, 0.35f, 1.0f),
             this.localization.Translate(
                 "host_ledger_bank_summary",
-                sessionBank.ToString("N0", CultureInfo.InvariantCulture),
-                totalBank.ToString("N0", CultureInfo.InvariantCulture),
+                FormatSignedLong(sessionBank),
+                FormatSignedLong(totalBank),
                 jackpot.ToString("N0", CultureInfo.InvariantCulture)));
         ImGui.Spacing();
 
@@ -265,7 +276,7 @@ public class GameDashboardWindow : Window {
 
         if (ImGui.BeginTable("SessionLedgerTable", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit)) {
             ImGui.TableSetupColumn(this.localization.Translate("host_col_player"), ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn(this.localization.Translate("host_ledger_balance"), ImGuiTableColumnFlags.WidthFixed, 120f);
+            ImGui.TableSetupColumn(this.localization.Translate("host_ledger_balance"), ImGuiTableColumnFlags.WidthFixed, 165f);
             ImGui.TableSetupColumn(this.localization.Translate("config_common_actions"), ImGuiTableColumnFlags.WidthFixed, 34f);
             ImGui.TableHeadersRow();
 
@@ -280,10 +291,14 @@ public class GameDashboardWindow : Window {
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
                 if (entry.Value > 0) {
-                    ImGui.TextColored(new Vector4(0.30f, 0.90f, 0.42f, 1.0f), $"+{entry.Value.ToString("N0", CultureInfo.InvariantCulture)}g");
+                    ImGui.TextColored(
+                        new Vector4(0.30f, 0.90f, 0.42f, 1.0f),
+                        this.localization.Translate("host_ledger_bank_pays", entry.Value.ToString("N0", CultureInfo.InvariantCulture)));
                 }
                 else if (entry.Value < 0) {
-                    ImGui.TextColored(new Vector4(0.95f, 0.35f, 0.35f, 1.0f), $"{entry.Value.ToString("N0", CultureInfo.InvariantCulture)}g");
+                    ImGui.TextColored(
+                        new Vector4(0.95f, 0.35f, 0.35f, 1.0f),
+                        this.localization.Translate("host_ledger_player_owes", Math.Abs(entry.Value).ToString("N0", CultureInfo.InvariantCulture)));
                 }
                 else {
                     ImGui.TextDisabled("0g");
@@ -313,8 +328,14 @@ public class GameDashboardWindow : Window {
         ImGui.Spacing();
         if (ImGui.Button(this.localization.Translate("host_ledger_reset_all"))) {
             ledger.Clear();
-            this.presenter.SetVariable("derby_session_house_bank", 0L);
+            this.presenter.SetVariable(sessionBankKey, 0L);
         }
+    }
+
+    private static string FormatSignedLong(long value) {
+        if (value > 0) return $"+{value.ToString("N0", CultureInfo.InvariantCulture)}";
+        if (value < 0) return $"-{Math.Abs(value).ToString("N0", CultureInfo.InvariantCulture)}";
+        return "0";
     }
 
     private static long ReadVarLong(IReadOnlyDictionary<string, object> vars, string key) {
