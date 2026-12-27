@@ -1,5 +1,6 @@
-﻿namespace RolePlayer.Core.GameEngine.Services;
+namespace RolePlayer.Core.GameEngine.Services;
 
+using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
 using RolePlayer.Core.Logging.Contracts;
@@ -13,12 +14,24 @@ public class GameSessionService : IGameSessionService {
     private IEnumerable<IGameEventWatcher> eventWatchers;
     private IGameEngine? activeEngine;
     private IChatBroadcaster chatBroadcaster;
+    private ISessionModeCoordinator? modeCoordinator;
 
     public event Action? SessionStateChanged;
     public event Action<string>? ErrorReported;
 
     public SessionState CurrentState { get; private set; } = SessionState.Inactive;
     public GameSessionConfig? CurrentConfig { get; private set; }
+
+    [ActivatorUtilitiesConstructor]
+    public GameSessionService(
+        ILoggerService logger,
+        IGameEngineFactory engineFactory,
+        IEnumerable<IGameEventWatcher> eventWatchers,
+        IChatBroadcaster chatBroadcaster,
+        ISessionModeCoordinator modeCoordinator)
+        : this(logger, engineFactory, eventWatchers, chatBroadcaster) {
+        this.modeCoordinator = modeCoordinator;
+    }
 
     public GameSessionService(
         ILoggerService logger,
@@ -59,18 +72,27 @@ public class GameSessionService : IGameSessionService {
             return false;
         }
 
+        if (this.modeCoordinator != null && !this.modeCoordinator.TryAcquireSolo()) {
+            this.logger.Warning("Attempted to start a Solo game session while Casino mode is open.");
+            this.ErrorReported?.Invoke("error_casino_active");
+            return false;
+        }
+
         if (config == null || config.Game == null) {
+            this.modeCoordinator?.ReleaseSolo();
             this.logger.Warning("Attempted to start a game session with a missing or invalid GameDefinition.");
             return false;
         }
 
         if (!config.ListeningChannels.Any()) {
+            this.modeCoordinator?.ReleaseSolo();
             this.logger.Warning("Attempted to start a game session without defining any listening channels.");
             return false;
         }
 
         this.activeEngine = this.engineFactory.CreateEngine("StateMachineEngine");
         if (this.activeEngine == null) {
+            this.modeCoordinator?.ReleaseSolo();
             this.logger.Error("Failed to resolve universal StateMachineEngine.");
             return false;
         }
@@ -80,7 +102,7 @@ public class GameSessionService : IGameSessionService {
 
         try {
             this.activeEngine.GameFinished += this.OnGameFinished;
-            this.activeEngine.BroadcastRequested += this.OnBroadcastRequested;
+            this.activeEngine.TargetedBroadcastRequested += this.OnTargetedBroadcastRequested;
             this.activeEngine.ParticipantsChanged += this.OnParticipantsChanged;
             this.activeEngine.BetsChanged += this.OnBetsChanged;
             this.activeEngine.ErrorReported += this.OnErrorReported;
@@ -124,7 +146,7 @@ public class GameSessionService : IGameSessionService {
 
         if (this.activeEngine != null) {
             this.activeEngine.GameFinished -= this.OnGameFinished;
-            this.activeEngine.BroadcastRequested -= this.OnBroadcastRequested;
+            this.activeEngine.TargetedBroadcastRequested -= this.OnTargetedBroadcastRequested;
             this.activeEngine.ParticipantsChanged -= this.OnParticipantsChanged;
             this.activeEngine.BetsChanged -= this.OnBetsChanged;
             this.activeEngine.ErrorReported -= this.OnErrorReported;
@@ -135,6 +157,7 @@ public class GameSessionService : IGameSessionService {
 
         this.CurrentState = targetState;
         this.CurrentConfig = null;
+        this.modeCoordinator?.ReleaseSolo();
         this.SessionStateChanged?.Invoke();
     }
 
@@ -145,9 +168,19 @@ public class GameSessionService : IGameSessionService {
         if (this.activeEngine != null) this.activeEngine.SetVariable(key, value);
     }
 
-    private void OnBroadcastRequested(string message) {
-        if (this.CurrentConfig == null) return;
-        this.chatBroadcaster.Broadcast(message, this.CurrentConfig.BroadcastChannel);
+    private void OnTargetedBroadcastRequested(GameBroadcastRequest request) {
+        if (this.CurrentConfig == null || request == null) return;
+
+        bool useTell = !string.IsNullOrWhiteSpace(request.TargetPlayer) &&
+                       (request.Audience == MessageAudience.PrivateToSender ||
+                        (request.Audience == MessageAudience.ReplyToSource && request.SourceChannel == GameChatChannel.Tell));
+
+        if (useTell && this.CurrentConfig.ListeningChannels.Contains(GameChatChannel.Tell)) {
+            this.chatBroadcaster.SendTell(request.TargetPlayer, request.Message, this.CurrentConfig.BroadcastChannel);
+        }
+        else {
+            this.chatBroadcaster.Broadcast(request.Message, this.CurrentConfig.BroadcastChannel);
+        }
     }
 
     private void OnGameEventFired(GameEvent gameEvent) {

@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
+namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -43,12 +43,18 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
 
         if (mode.Equals("PlayerHit", StringComparison.OrdinalIgnoreCase) || mode.Equals("PlayerDouble", StringComparison.OrdinalIgnoreCase)) {
             bool isDouble = mode.Equals("PlayerDouble", StringComparison.OrdinalIgnoreCase);
-            this.HandlePlayerDraw(context, hands, isDouble, prefix, executionService);
+            MessageAudience audience = action.Parameters.TryGetValue("Audience", out var rawAud)
+                ? MessageAudienceParser.Parse(rawAud)
+                : MessageAudience.Public;
+            this.HandlePlayerDraw(context, hands, isDouble, prefix, audience, executionService);
             return;
         }
 
         if (mode.Equals("PlayerStand", StringComparison.OrdinalIgnoreCase)) {
-            this.HandlePlayerStand(context, hands, prefix, executionService);
+            MessageAudience audience = action.Parameters.TryGetValue("Audience", out var rawAud)
+                ? MessageAudienceParser.Parse(rawAud)
+                : MessageAudience.Public;
+            this.HandlePlayerStand(context, hands, prefix, audience, executionService);
             return;
         }
 
@@ -97,6 +103,7 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         Dictionary<string, BlackjackHandState> hands,
         bool isDouble,
         string prefix,
+        MessageAudience audience,
         IGameActionExecutionService executionService) {
 
         if (context.CurrentEvent is not DiceRollGameEvent diceEvent) return;
@@ -141,13 +148,14 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
             ? " (BUST!)"
             : (total == 21 ? " (21!)" : (hand.IsStanding ? " [Stand]" : string.Empty));
 
-        executionService.RequestBroadcast($"{prefix} {playerName} draws {FormatCard(card)} -> [{cardsStr}] = {total}{statusTag}");
+        executionService.RequestBroadcast($"{prefix} {playerName} draws {FormatCard(card)} -> [{cardsStr}] = {total}{statusTag}", audience, playerName);
     }
 
     private void HandlePlayerStand(
         GameSessionContext context,
         Dictionary<string, BlackjackHandState> hands,
         string prefix,
+        MessageAudience audience,
         IGameActionExecutionService executionService) {
 
         string playerName = context.CurrentEvent?.Sender ?? string.Empty;
@@ -165,7 +173,7 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         context.Variables["bj_last_total"] = total;
         context.Variables["bj_all_done"] = AreAllHandsFinished(hands);
 
-        executionService.RequestBroadcast($"{prefix} {playerName} stands at {total} [{FormatCards(hand.Cards)}].");
+        executionService.RequestBroadcast($"{prefix} {playerName} stands at {total} [{FormatCards(hand.Cards)}].", audience, playerName, (context.CurrentEvent as ChatGameEvent)?.Channel);
     }
 
     private void HandleDealerDraw(
@@ -271,12 +279,14 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
                 outcomeSummaries.Add($"{playerName}: {label}");
         }
 
+        string dealerSummary = dealerCards.Count > 0 ? $"{dealerTotal} [{FormatCards(dealerCards)}]" : "0";
+
         context.ActiveBets.Clear();
         hands.Clear();
         dealerCards.Clear();
         executionService.RequestBetsChange();
+        executionService.RequestPayoutsRecorded(context.LastRoundPayouts.ToArray());
 
-        string dealerSummary = dealerCards.Count > 0 ? $"{dealerTotal} [{FormatCards(dealerCards)}]" : "0";
         string playersSummary = outcomeSummaries.Count > 0 ? string.Join(" | ", outcomeSummaries) : "No bets";
         executionService.RequestBroadcast($"{prefix} Final — Dealer: {dealerSummary} || {playersSummary}");
     }

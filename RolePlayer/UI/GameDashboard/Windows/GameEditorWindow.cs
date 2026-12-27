@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard.Windows;
+namespace RolePlayer.UI.GameDashboard.Windows;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -87,6 +87,13 @@ public class GameEditorWindow : Window, IGameEditorWindow {
         ImGui.SetNextItemWidth(-1f);
         if (ImGui.InputTextWithHint("##GameAuthor", this.localization.Translate("games_editor_author"), ref author, 64)) {
             game.Author = author;
+            changed = true;
+        }
+
+        string defaultAlias = game.DefaultAlias;
+        ImGui.SetNextItemWidth(220f);
+        if (ImGui.InputTextWithHint("##GameDefaultAlias", this.localization.Translate("games_editor_default_alias"), ref defaultAlias, 24)) {
+            game.DefaultAlias = defaultAlias.Trim().ToLowerInvariant();
             changed = true;
         }
 

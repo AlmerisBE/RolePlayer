@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Templates;
+namespace RolePlayer.Core.GameEngine.Templates;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -13,6 +13,7 @@ public class EorzeanRouletteTemplate : IDefaultGameTemplate {
             Name = "Eorzean Roulette (0-36)",
             Author = "Almeris",
             Description = "Players place bets with !bet <amount> <red|black|even|odd|1-18|19-36|1st12|2nd12|3rd12|0..36>. Host rolls /random 37 (37 = 0 Green).",
+            DefaultAlias = "roulette",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -61,7 +62,10 @@ public class EorzeanRouletteTemplate : IDefaultGameTemplate {
                                         { "AllowMultipleTargets", "true" },
                                         { "MinBet", "{Var.min_bet}" },
                                         { "MaxBet", "{Var.max_bet}" },
-                                        { "ConfirmMessage", "[Roulette] {Event.Sender} bets {Bet.Amount}g on {Bet.Target}." }
+                                        { "Audience", "PrivateToSender" },
+                                        { "ConfirmMessage", "[Roulette] {Event.Sender} bets {Bet.Amount}g on {Bet.Target}." },
+                                        { "InvalidSyntaxMessage", "[Roulette] Invalid bet. Use !bet <amount> <red|black|even|odd|0-36>." },
+                                        { "OutOfBoundsMessage", "[Roulette] Bet must be between {Var.min_bet}g and {Var.max_bet}g." }
                                     }
                                 }
                             }
@@ -73,6 +77,13 @@ public class EorzeanRouletteTemplate : IDefaultGameTemplate {
                                 new GameActionConfig {
                                     ActionType = "ClearBets",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Scope", "CurrentSender" } }
+                                },
+                                new GameActionConfig {
+                                    ActionType = "BroadcastMessage",
+                                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "Audience", "PrivateToSender" },
+                                        { "Message", "[Roulette] {Event.Sender}, your active bets on this table have been cleared." }
+                                    }
                                 }
                             }
                         }

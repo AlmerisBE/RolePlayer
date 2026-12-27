@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Tests.Core.GameEngine;
+namespace RolePlayer.Tests.Core.GameEngine;
 
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -39,7 +39,7 @@ public class GameEngineFeatureTests {
         var handlersFirst = provider.GetServices<IGameActionHandler>().ToList();
         var handlersSecond = provider.GetServices<IGameActionHandler>().ToList();
 
-        Assert.Equal(30, handlersFirst.Count);
+        Assert.Equal(31, handlersFirst.Count);
         for (int i = 0; i < handlersFirst.Count; i++)
             Assert.Same(handlersFirst[i], handlersSecond[i]);
 

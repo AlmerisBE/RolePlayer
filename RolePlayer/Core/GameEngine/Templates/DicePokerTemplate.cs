@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Templates;
+namespace RolePlayer.Core.GameEngine.Templates;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -13,6 +13,7 @@ public class DicePokerTemplate : IDefaultGameTemplate {
             Name = "Five-Dice Poker Draw",
             Author = "Almeris",
             Description = "Players bet with !bet <amount>, roll five /random 6 dice, optionally reroll slots with !reroll 1 3 5 or !stand, and compete for the pot.",
+            DefaultAlias = "poker",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -62,7 +63,10 @@ public class DicePokerTemplate : IDefaultGameTemplate {
                                         { "RequireTarget", "false" },
                                         { "ReplaceExisting", "true" },
                                         { "MinBet", "{Var.min_bet}" },
-                                        { "ConfirmMessage", "[Dice Poker] {Event.Sender} puts {Bet.Amount}g in the pot! Roll /random 6 (5 dice)." }
+                                        { "Audience", "PrivateToSender" },
+                                        { "ConfirmMessage", "[Dice Poker] {Event.Sender} puts {Bet.Amount}g in the pot! Roll /random 6 (5 dice)." },
+                                        { "InvalidSyntaxMessage", "[Dice Poker] Invalid bet syntax. Use !bet <amount> (e.g. !bet 10k)." },
+                                        { "OutOfBoundsMessage", "[Dice Poker] Minimum buy-in is {Var.min_bet}g." }
                                     }
                                 }
                             }
@@ -77,6 +81,7 @@ public class DicePokerTemplate : IDefaultGameTemplate {
                                         { "Mode", "RollDice" },
                                         { "DiceSides", "6" },
                                         { "HandSize", "5" },
+                                        { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Dice Poker]" }
                                     }
                                 }
@@ -91,6 +96,7 @@ public class DicePokerTemplate : IDefaultGameTemplate {
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "Mode", "RequestReroll" },
                                         { "HandSize", "5" },
+                                        { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Dice Poker]" }
                                     }
                                 }
@@ -104,6 +110,7 @@ public class DicePokerTemplate : IDefaultGameTemplate {
                                     ActionType = "ResolveDicePoker",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "Mode", "Stand" },
+                                        { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Dice Poker]" }
                                     }
                                 }

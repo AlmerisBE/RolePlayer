@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Templates;
+namespace RolePlayer.Core.GameEngine.Templates;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -13,6 +13,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
             Name = "Emote Slots 777",
             Author = "Almeris",
             Description = "Players pull the slot lever repeatedly by performing emote ID 28 (/poke), can change their stake anytime via !bet <amount> or !spin <amount>, and settle cumulative balances via !balance and !cashout [player].",
+            DefaultAlias = "slots",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -95,6 +96,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                 new GameActionConfig {
                                     ActionType = "BroadcastMessage",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "Audience", "PrivateToSender" },
                                         { "Message", "[Slots 777] {Event.Sender} reset their stake to default ({Var.default_stake}g)." }
                                     }
                                 }
@@ -127,6 +129,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                 new GameActionConfig {
                                     ActionType = "BroadcastMessage",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                                        { "Audience", "PrivateToSender" },
                                         { "Message", "[Slots 777] Lever pulled by {Event.Sender}! Rolling 3 reels (/random 7)..." }
                                     }
                                 },
@@ -163,6 +166,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                         { "ClearLeverVar", "slots_lever_pulled" },
                                         { "TripleMultiplier", "10" },
                                         { "PairMultiplier", "2" },
+                                        { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Slots 777]" }
                                     }
                                 }
@@ -187,7 +191,9 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         { "AllowMultipleTargets", "false" },
                         { "DefaultAmount", "{Var.default_stake}" },
                         { "ReplaceExisting", "true" },
-                        { "ConfirmMessage", "[Slots 777] {Event.Sender} stake set to {Bet.Amount}g per spin! Pull the lever emote now!" }
+                        { "Audience", "PrivateToSender" },
+                        { "ConfirmMessage", "[Slots 777] {Event.Sender} stake set to {Bet.Amount}g per spin! Pull the lever emote now!" },
+                        { "InvalidSyntaxMessage", "[Slots 777] Invalid stake. Use !bet <amount> (e.g. !bet 25k)." }
                     }
                 },
                 new GameActionConfig {

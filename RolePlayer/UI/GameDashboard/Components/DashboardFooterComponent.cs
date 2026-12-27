@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard.Components;
+namespace RolePlayer.UI.GameDashboard.Components;
 
 using Dalamud.Bindings.ImGui;
 using RolePlayer.Core.GameEngine.Models;
@@ -17,6 +17,7 @@ public class DashboardFooterComponent {
 
     public void Draw() {
         var isRunning = this.presenter.CurrentState != SessionState.Inactive;
+        var isCasinoActive = this.presenter.IsCasinoActive;
 
         ImGui.AlignTextToFramePadding();
         ImGui.TextDisabled(this.localization.Translate("host_game_selection"));
@@ -47,10 +48,14 @@ public class DashboardFooterComponent {
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - btnWidth - resizeGripOffset);
 
         if (!isRunning) {
-            ImGui.BeginDisabled(this.presenter.SelectedGame == null || this.presenter.SelectedChannels.Count == 0);
+            bool startDisabled = this.presenter.SelectedGame == null || this.presenter.SelectedChannels.Count == 0 || isCasinoActive;
+            ImGui.BeginDisabled(startDisabled);
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.2f, 0.6f, 0.2f, 1.0f));
             if (ImGui.Button(this.localization.Translate("host_start_session"), new Vector2(btnWidth, 0))) this.presenter.StartSession();
             ImGui.PopStyleColor();
+            if (isCasinoActive && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+                ImGui.SetTooltip(this.localization.Translate("host_blocked_by_casino"));
+            }
             ImGui.EndDisabled();
         }
         else {

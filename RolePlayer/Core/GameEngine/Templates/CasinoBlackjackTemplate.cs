@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Templates;
+namespace RolePlayer.Core.GameEngine.Templates;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -13,6 +13,7 @@ public class CasinoBlackjackTemplate : IDefaultGameTemplate {
             Name = "Casino Blackjack (vs Dealer)",
             Author = "Almeris",
             Description = "Players bet with !bet <amount>, draw cards via /random 13, and use !hit, !double, or !stand. Host rolls /random 13 to play the dealer hand up to 17.",
+            DefaultAlias = "bj",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -62,7 +63,10 @@ public class CasinoBlackjackTemplate : IDefaultGameTemplate {
                                         { "RequireTarget", "false" },
                                         { "ReplaceExisting", "true" },
                                         { "MinBet", "{Var.min_bet}" },
-                                        { "ConfirmMessage", "[Blackjack] {Event.Sender} bets {Bet.Amount}g! Roll /random 13 to draw." }
+                                        { "Audience", "PrivateToSender" },
+                                        { "ConfirmMessage", "[Blackjack] {Event.Sender} bets {Bet.Amount}g! Roll /random 13 to draw." },
+                                        { "InvalidSyntaxMessage", "[Blackjack] Invalid bet syntax. Use !bet <amount> (e.g. !bet 10k)." },
+                                        { "OutOfBoundsMessage", "[Blackjack] Bet must be at least {Var.min_bet}g." }
                                     }
                                 }
                             }
@@ -75,6 +79,7 @@ public class CasinoBlackjackTemplate : IDefaultGameTemplate {
                                     ActionType = "ResolveCasinoBlackjack",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "Mode", "PlayerHit" },
+                                        { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Blackjack]" }
                                     }
                                 }
@@ -88,6 +93,7 @@ public class CasinoBlackjackTemplate : IDefaultGameTemplate {
                                     ActionType = "ResolveCasinoBlackjack",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "Mode", "PlayerStand" },
+                                        { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Blackjack]" }
                                     }
                                 }
@@ -101,6 +107,7 @@ public class CasinoBlackjackTemplate : IDefaultGameTemplate {
                                     ActionType = "ResolveCasinoBlackjack",
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "Mode", "PlayerDouble" },
+                                        { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Blackjack]" }
                                     }
                                 }

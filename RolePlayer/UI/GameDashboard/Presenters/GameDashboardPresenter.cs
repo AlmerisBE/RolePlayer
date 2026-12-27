@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard.Presenters;
+namespace RolePlayer.UI.GameDashboard.Presenters;
 
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
@@ -22,6 +22,7 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
     private IObjectTable objectTable;
     private IDataManager dataManager;
     private IPlayerNameNormalizer nameNormalizer;
+    private ISessionModeCoordinator? modeCoordinator;
     private Func<IPlayerCharacter, uint> worldIdReader;
     private Func<uint, string> worldNameResolver;
 
@@ -49,6 +50,7 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
     public string CurrentStageDescription => this.sessionService.CurrentStageDescription;
     public string CurrentTargetName => this.ResolveTargetParticipantName();
     public string LastErrorKey { get; private set; } = string.Empty;
+    public bool IsCasinoActive => this.modeCoordinator?.IsCasinoActive ?? false;
 
     public bool AllowChatRegistration {
         get {
@@ -85,8 +87,9 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
         IEmoteCache emoteCache,
         IObjectTable objectTable,
         IDataManager dataManager,
-        IPlayerNameNormalizer nameNormalizer)
-        : this(libraryService, sessionService, targetManager, emoteCache, objectTable, dataManager, nameNormalizer, null, null) { }
+        IPlayerNameNormalizer nameNormalizer,
+        ISessionModeCoordinator modeCoordinator)
+        : this(libraryService, sessionService, targetManager, emoteCache, objectTable, dataManager, nameNormalizer, null, null, modeCoordinator) { }
 
     public GameDashboardPresenter(
         IGameLibraryService libraryService,
@@ -97,7 +100,8 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
         IDataManager dataManager,
         IPlayerNameNormalizer nameNormalizer,
         Func<IPlayerCharacter, uint>? worldIdReader = null,
-        Func<uint, string>? worldNameResolver = null) {
+        Func<uint, string>? worldNameResolver = null,
+        ISessionModeCoordinator? modeCoordinator = null) {
 
         this.libraryService = libraryService;
         this.sessionService = sessionService;
@@ -106,6 +110,7 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
         this.objectTable = objectTable;
         this.dataManager = dataManager;
         this.nameNormalizer = nameNormalizer;
+        this.modeCoordinator = modeCoordinator;
         this.worldIdReader = worldIdReader ?? (p => p.HomeWorld.RowId);
         this.worldNameResolver = worldNameResolver ?? this.ResolveLuminaWorldName;
 

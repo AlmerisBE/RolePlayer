@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Models;
+namespace RolePlayer.Core.GameEngine.Models;
 
 public enum GameChatChannel {
     Say,
@@ -6,5 +6,6 @@ public enum GameChatChannel {
     Shout,
     Party,
     Alliance,
-    FreeCompany
+    FreeCompany,
+    Tell
 }

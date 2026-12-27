@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Contracts;
+namespace RolePlayer.Core.GameEngine.Contracts;
 
 using RolePlayer.Core.GameEngine.Models;
 using System;
@@ -16,6 +16,9 @@ public interface IGameEngine : IDisposable {
     bool AllowChatRegistration { get; set; }
 
     event Action<string>? BroadcastRequested;
+    event Action<GameBroadcastRequest>? TargetedBroadcastRequested;
+    event Action<RoundPayoutEvent>? PayoutsRecorded;
+    event Action<int, int>? HostDiceRollRequested;
     event Action? GameFinished;
     event Action? ParticipantsChanged;
     event Action? BetsChanged;
@@ -26,6 +29,7 @@ public interface IGameEngine : IDisposable {
     void Start();
     void Stop();
     void ProcessEvent(GameEvent gameEvent);
+    bool CanHandleEvent(GameEvent gameEvent);
 
     void AddParticipant(string name);
     void RemoveParticipant(string name);

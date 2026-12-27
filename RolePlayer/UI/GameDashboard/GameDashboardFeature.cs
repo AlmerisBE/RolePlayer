@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard;
+namespace RolePlayer.UI.GameDashboard;
 
 using Dalamud.Interface.Windowing;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +17,7 @@ public class GameDashboardFeature : IFeatureModule {
     public void RegisterServices(IServiceCollection services) {
         services.AddSingleton<ILocalizationProvider, GameDashboardLocalizationProvider>();
         services.AddSingleton<IGameDashboardPresenter, GameDashboardPresenter>();
+        services.AddSingleton<ICasinoDashboardPresenter, CasinoDashboardPresenter>();
 
         services.AddSingleton<GameStageEditorComponent>();
 
@@ -30,6 +31,10 @@ public class GameDashboardFeature : IFeatureModule {
         services.AddSingleton<GameEditorWindow>();
         services.AddSingleton<IGameEditorWindow>(provider => provider.GetRequiredService<GameEditorWindow>());
         services.AddSingleton<Window>(provider => provider.GetRequiredService<GameEditorWindow>());
+
+        services.AddSingleton<CasinoDashboardWindow>();
+        services.AddSingleton<ICasinoDashboardWindow>(provider => provider.GetRequiredService<CasinoDashboardWindow>());
+        services.AddSingleton<Window>(provider => provider.GetRequiredService<CasinoDashboardWindow>());
 
         services.AddSingleton<GameDashboardWindow>();
         services.AddSingleton<Window>(provider => provider.GetRequiredService<GameDashboardWindow>());

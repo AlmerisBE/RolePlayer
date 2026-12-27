@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
+namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -19,6 +19,11 @@ public class PlaceBetHandler : IGameActionHandler {
         if (context.CurrentEvent == null || string.IsNullOrWhiteSpace(context.CurrentEvent.Sender)) return;
 
         string sender = context.CurrentEvent.Sender;
+        GameChatChannel? sourceChannel = (context.CurrentEvent as ChatGameEvent)?.Channel;
+        MessageAudience audience = action.Parameters.TryGetValue("Audience", out var rawAudience)
+            ? MessageAudienceParser.Parse(rawAudience)
+            : MessageAudience.Public;
+
         bool requireTarget = GetBoolParam(action, "RequireTarget", false);
         bool allowMultipleTargets = GetBoolParam(action, "AllowMultipleTargets", true);
         bool replaceExisting = GetBoolParam(action, "ReplaceExisting", false);
@@ -32,12 +37,12 @@ public class PlaceBetHandler : IGameActionHandler {
         string rawArg2 = this.ResolveTokenOrDefault(action, "TargetSource", "{Event.Arg2}", context, executionService);
 
         if (!this.TryResolveAmountAndTarget(rawArg1, rawArg2, requireTarget, defaultAmount, out long amount, out string targetOption)) {
-            this.BroadcastOptionalMessage(action, "InvalidSyntaxMessage", context, executionService);
+            this.BroadcastOptionalMessage(action, "InvalidSyntaxMessage", context, executionService, audience, sender, sourceChannel);
             return;
         }
 
         if (amount < minBet || amount > maxBet) {
-            this.BroadcastOptionalMessage(action, "OutOfBoundsMessage", context, executionService);
+            this.BroadcastOptionalMessage(action, "OutOfBoundsMessage", context, executionService, audience, sender, sourceChannel);
             return;
         }
 
@@ -70,7 +75,7 @@ public class PlaceBetHandler : IGameActionHandler {
             string msg = executionService.FormatString(confirmTemplate, context)
                 .Replace("{Bet.Amount}", this.amountParser.Format(amount), StringComparison.OrdinalIgnoreCase)
                 .Replace("{Bet.Target}", targetOption, StringComparison.OrdinalIgnoreCase);
-            executionService.RequestBroadcast(msg);
+            executionService.RequestBroadcast(msg, audience, sender, sourceChannel);
         }
     }
 
@@ -176,10 +181,13 @@ public class PlaceBetHandler : IGameActionHandler {
         GameActionConfig action,
         string paramKey,
         GameSessionContext context,
-        IGameActionExecutionService executionService) {
+        IGameActionExecutionService executionService,
+        MessageAudience audience,
+        string sender,
+        GameChatChannel? sourceChannel) {
 
         if (!action.Parameters.TryGetValue(paramKey, out var rawMsg) || string.IsNullOrWhiteSpace(rawMsg)) return;
-        executionService.RequestBroadcast(executionService.FormatString(rawMsg, context));
+        executionService.RequestBroadcast(executionService.FormatString(rawMsg, context), audience, sender, sourceChannel);
     }
 
     private static bool GetBoolParam(GameActionConfig action, string key, bool fallback) {

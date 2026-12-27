@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.API.GameEvents.Extensions;
+namespace RolePlayer.API.GameEvents.Extensions;
 
 using Dalamud.Game.Text;
 using RolePlayer.Core.GameEngine.Models;
@@ -12,6 +12,7 @@ public static class XivChatTypeExtensions {
             XivChatType.Party => GameChatChannel.Party,
             XivChatType.Alliance => GameChatChannel.Alliance,
             XivChatType.FreeCompany => GameChatChannel.FreeCompany,
+            XivChatType.TellIncoming => GameChatChannel.Tell,
             _ => null
         };
     }

@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Templates;
+namespace RolePlayer.Core.GameEngine.Templates;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -13,6 +13,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
             Name = "Chocobo Derby (Pari-Mutuel)",
             Author = "Almeris",
             Description = "Pari-mutuel chocobo racing with organizer bank commission (default 10%, disableable) and full jackpot rollover when no one wins. Players bet with !bet <amount> <1..4>; once started, use !race for auto-rolls every 5s and !pause to pause.",
+            DefaultAlias = "derby",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "false" },
@@ -92,7 +93,9 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "RequireTarget", "true" },
                                         { "AllowMultipleTargets", "true" },
-                                        { "ConfirmMessage", "[Chocobo Derby] {Event.Sender} wagers {Bet.Amount}g on #{Bet.Target}!" }
+                                        { "Audience", "PrivateToSender" },
+                                        { "ConfirmMessage", "[Chocobo Derby] {Event.Sender} wagers {Bet.Amount}g on #{Bet.Target}!" },
+                                        { "InvalidSyntaxMessage", "[Chocobo Derby] Invalid bet. Use !bet <amount> <1..{Var.lane_count}>." }
                                     }
                                 }
                             }
@@ -255,7 +258,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
     private static GameModuleConfig CreateHostDiceModule() {
         return new GameModuleConfig {
             ModuleType = "DiceListener",
-            ConditionExpressions = new List<string> { "Event.IsHost == true && Var.derby_has_winner == false" },
+            ConditionExpressions = new List<string> { "Event.IsHost == true && Event.MaxRoll == Var.lane_count && Var.derby_has_winner == false" },
             OnTriggerActions = new List<GameActionConfig> {
                 new GameActionConfig {
                     ActionType = "AdvanceChocoboDerby",

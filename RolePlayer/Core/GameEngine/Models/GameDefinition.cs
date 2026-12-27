@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Models;
+namespace RolePlayer.Core.GameEngine.Models;
 
 using System;
 using System.Collections.Generic;
@@ -8,6 +8,7 @@ public class GameDefinition {
     public string Name { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public string DefaultAlias { get; set; } = string.Empty;
 
     // Propriétés héritées pour le Dashboard
     public bool AllowChatRegistration { get; set; } = false;

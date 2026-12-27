@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
+namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
 using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.GameEngine.Contracts;
@@ -153,6 +153,7 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
 
         context.ActiveBets.Clear();
         executionService.RequestBetsChange();
+        executionService.RequestPayoutsRecorded(context.LastRoundPayouts.ToArray(), houseCut);
 
         var summarySegments = new List<string>();
         if (winnerParts.Count > 0) {

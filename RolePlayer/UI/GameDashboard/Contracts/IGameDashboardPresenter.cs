@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard.Contracts;
+namespace RolePlayer.UI.GameDashboard.Contracts;
 
 using RolePlayer.Core.Emotes.Models;
 using RolePlayer.Core.GameEngine.Models;
@@ -23,6 +23,7 @@ public interface IGameDashboardPresenter : IDisposable {
     string CurrentStageDescription { get; }
     string CurrentTargetName { get; }
     string LastErrorKey { get; }
+    bool IsCasinoActive { get; }
     bool AllowChatRegistration { get; set; }
 
     void SelectGame(GameDefinition? game);

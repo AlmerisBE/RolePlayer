@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine;
+namespace RolePlayer.Core.GameEngine;
 
 using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.Framework;
@@ -28,7 +28,11 @@ public class GameEngineFeature : IFeatureModule {
 
         services.AddSingleton<IGameLibraryService, GameLibraryService>();
         services.AddSingleton<IGameSerializerService, GameSerializerService>();
+        services.AddSingleton<ISessionModeCoordinator, SessionModeCoordinator>();
+        services.AddSingleton<IHostDiceCoordinator, HostDiceCoordinator>();
+        services.AddSingleton<ICasinoLedgerService, CasinoLedgerService>();
         services.AddSingleton<IGameSessionService, GameSessionService>();
+        services.AddSingleton<ICasinoSessionService, CasinoSessionService>();
         services.AddSingleton<IChatBroadcaster, ChatBroadcaster>();
         services.AddSingleton<IGameEngineFactory, GameEngineFactory>();
         services.AddSingleton<IConditionEvaluatorService, ConditionEvaluatorService>();
@@ -55,6 +59,7 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IGameActionHandler, ClearBetsHandler>();
         services.AddSingleton<IGameActionHandler, RollHostDiceHandler>();
         services.AddSingleton<IGameActionHandler, BroadcastPayoutsHandler>();
+        services.AddSingleton<IGameActionHandler, RecordPayoutHandler>();
         services.AddSingleton<IGameActionHandler, LoadPersistentVariableHandler>();
         services.AddSingleton<IGameActionHandler, SavePersistentVariableHandler>();
         services.AddSingleton<IGameActionHandler, ResolveRouletteHandler>();

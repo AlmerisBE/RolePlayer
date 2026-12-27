@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
+namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -41,23 +41,27 @@ public class ResolveDicePokerHandler : IGameActionHandler {
 
         var hands = GetOrCreateHands(context);
 
+        MessageAudience audience = action.Parameters.TryGetValue("Audience", out var rawAud)
+            ? MessageAudienceParser.Parse(rawAud)
+            : MessageAudience.Public;
+
         if (mode.Equals("InitRound", StringComparison.OrdinalIgnoreCase)) {
             this.HandleInitRound(context, hands, handSize, prefix, executionService);
             return;
         }
 
         if (mode.Equals("RollDice", StringComparison.OrdinalIgnoreCase)) {
-            this.HandleRollDice(context, hands, diceSides, handSize, prefix, executionService);
+            this.HandleRollDice(context, hands, diceSides, handSize, prefix, audience, executionService);
             return;
         }
 
         if (mode.Equals("RequestReroll", StringComparison.OrdinalIgnoreCase)) {
-            this.HandleRequestReroll(context, hands, handSize, prefix, executionService);
+            this.HandleRequestReroll(context, hands, handSize, prefix, audience, executionService);
             return;
         }
 
         if (mode.Equals("Stand", StringComparison.OrdinalIgnoreCase)) {
-            this.HandleStand(context, hands, prefix, executionService);
+            this.HandleStand(context, hands, prefix, audience, executionService);
             return;
         }
 
@@ -102,6 +106,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         int diceSides,
         int handSize,
         string prefix,
+        MessageAudience audience,
         IGameActionExecutionService executionService) {
 
         if (context.CurrentEvent is not DiceRollGameEvent diceEvent) return;
@@ -139,7 +144,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
             context.Variables["poker_last_player"] = playerName;
             context.Variables["poker_last_hand"] = hand.HandLabel;
 
-            executionService.RequestBroadcast($"{prefix} {playerName} final hand: [{FormatHand(hand.Dice)}] -> {hand.HandLabel}!");
+            executionService.RequestBroadcast($"{prefix} {playerName} final hand: [{FormatHand(hand.Dice)}] -> {hand.HandLabel}!", audience, playerName);
             return;
         }
 
@@ -154,7 +159,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         context.Variables["poker_last_player"] = playerName;
         context.Variables["poker_last_hand"] = hand.HandLabel;
 
-        executionService.RequestBroadcast($"{prefix} {playerName} dealt [{FormatHand(hand.Dice)}] ({hand.HandLabel}). Type !reroll 1 3... or !stand.");
+        executionService.RequestBroadcast($"{prefix} {playerName} dealt [{FormatHand(hand.Dice)}] ({hand.HandLabel}). Type !reroll 1 3... or !stand.", audience, playerName);
     }
 
     private void HandleRequestReroll(
@@ -162,6 +167,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         Dictionary<string, PokerHandState> hands,
         int handSize,
         string prefix,
+        MessageAudience audience,
         IGameActionExecutionService executionService) {
 
         if (context.CurrentEvent is not ChatGameEvent chatEvent) return;
@@ -183,7 +189,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
             hand.IsDone = true;
             EvaluateHand(hand);
             context.Variables["poker_all_ready"] = AreAllHandsReady(hands);
-            executionService.RequestBroadcast($"{prefix} {playerName} keeps [{FormatHand(hand.Dice)}] ({hand.HandLabel}).");
+            executionService.RequestBroadcast($"{prefix} {playerName} keeps [{FormatHand(hand.Dice)}] ({hand.HandLabel}).", audience, playerName, chatEvent.Channel);
             return;
         }
 
@@ -193,13 +199,14 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         context.Variables["poker_all_ready"] = false;
 
         string positionsText = string.Join(", ", queue.Select(i => (i + 1).ToString(CultureInfo.InvariantCulture)));
-        executionService.RequestBroadcast($"{prefix} {playerName} rerolling slot(s) [{positionsText}]: roll /random 6 {queue.Count} time(s)!");
+        executionService.RequestBroadcast($"{prefix} {playerName} rerolling slot(s) [{positionsText}]: roll /random 6 {queue.Count} time(s)!", audience, playerName, chatEvent.Channel);
     }
 
     private void HandleStand(
         GameSessionContext context,
         Dictionary<string, PokerHandState> hands,
         string prefix,
+        MessageAudience audience,
         IGameActionExecutionService executionService) {
 
         string playerName = context.CurrentEvent?.Sender ?? string.Empty;
@@ -213,7 +220,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
             hand.ExpectedDrawCount = 0;
             EvaluateHand(hand);
             context.Variables["poker_all_ready"] = AreAllHandsReady(hands);
-            executionService.RequestBroadcast($"{prefix} {playerName} stands with [{FormatHand(hand.Dice)}] ({hand.HandLabel}).");
+            executionService.RequestBroadcast($"{prefix} {playerName} stands with [{FormatHand(hand.Dice)}] ({hand.HandLabel}).", audience, playerName, (context.CurrentEvent as ChatGameEvent)?.Channel);
         }
     }
 
@@ -258,7 +265,11 @@ public class ResolveDicePokerHandler : IGameActionHandler {
             long stake = betByPlayer[hand.PlayerName];
             int winnerIdx = winners.FindIndex(w => w.PlayerName.Equals(hand.PlayerName, StringComparison.OrdinalIgnoreCase));
             bool isWinner = winnerIdx >= 0;
-            long payout = isWinner ? perWinnerPayout + (winnerIdx == 0 ? remainder : 0L) : 0L;
+
+            // PvP shared pot: if no valid hand was rolled at all, refund stakes so bank net stays 0g.
+            long payout = winners.Count == 0
+                ? stake
+                : (isWinner ? perWinnerPayout + (winnerIdx == 0 ? remainder : 0L) : 0L);
 
             if (isWinner) winnerNames.Add($"{hand.PlayerName} ({hand.HandLabel})");
 
@@ -266,22 +277,27 @@ public class ResolveDicePokerHandler : IGameActionHandler {
                 ? $"[{FormatHand(hand.Dice)}] {hand.HandLabel}"
                 : "No hand rolled";
 
+            string outcome = winners.Count == 0
+                ? "Refund (No Hand)"
+                : (isWinner ? "Winner" : (string.IsNullOrEmpty(hand.HandLabel) ? "No Hand" : hand.HandLabel));
+
             context.LastRoundPayouts.Add(new PayoutRecord {
                 PlayerName = hand.PlayerName,
                 BetDescription = desc,
                 StakeAmount = stake,
                 TotalPayout = payout,
-                OutcomeLabel = isWinner ? "Winner" : (string.IsNullOrEmpty(hand.HandLabel) ? "No Hand" : hand.HandLabel)
+                OutcomeLabel = outcome
             });
         }
 
         context.ActiveBets.Clear();
         hands.Clear();
         executionService.RequestBetsChange();
+        executionService.RequestPayoutsRecorded(context.LastRoundPayouts.ToArray());
 
         string winnerSummary = winnerNames.Count > 0
             ? $"Winner(s): {string.Join(", ", winnerNames)} -> {this.amountParser.Format(perWinnerPayout)}g each ({this.amountParser.Format(totalPool)}g pot)!"
-            : $"No valid hands rolled ({this.amountParser.Format(totalPool)}g pot).";
+            : $"No valid hands rolled — stakes refunded ({this.amountParser.Format(totalPool)}g pot).";
 
         context.Variables["poker_winner"] = winnerNames.Count > 0 ? string.Join(", ", winnerNames) : string.Empty;
         context.Variables["poker_all_ready"] = false;

@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
+namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
 using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.Core.GameEngine.Contracts;
@@ -180,6 +180,7 @@ public class ResolveSlots777Handler : IGameActionHandler {
         bool keepStake = GetBoolParam(action, "KeepStake", false);
         if (!keepStake) context.ActiveBets.RemoveAll(b => b.PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase));
         executionService.RequestBetsChange();
+        executionService.RequestPayoutsRecorded(context.LastRoundPayouts.ToArray());
 
         string prefix = action.Parameters.TryGetValue("ResultPrefix", out var pfx) && !string.IsNullOrWhiteSpace(pfx)
             ? pfx
@@ -194,7 +195,13 @@ public class ResolveSlots777Handler : IGameActionHandler {
                 ? $"{prefix} {playerName} pulled [ {displayReels} ] -> {outcomeLabel}! Wins {this.amountParser.Format(totalPayout)}g ({netText}) | Balance: {balanceText}"
                 : $"{prefix} {playerName} pulled [ {displayReels} ] -> No match ({netText}). Jackpot is now {this.amountParser.Format(updatedJackpot)}g! | Balance: {balanceText}");
 
-        executionService.RequestBroadcast(broadcast);
+        MessageAudience spinAudience = isJackpot
+            ? MessageAudience.Public
+            : (action.Parameters.TryGetValue("Audience", out var rawAudience)
+                ? MessageAudienceParser.Parse(rawAudience)
+                : MessageAudience.Public);
+
+        executionService.RequestBroadcast(broadcast, spinAudience, playerName, (context.CurrentEvent as ChatGameEvent)?.Channel);
     }
 
     private string FormatSignedAmount(long amount) {

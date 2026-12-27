@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
+namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -18,6 +18,8 @@ public class RollHostDiceHandler : IGameActionHandler {
         int clampedCount = Math.Clamp(count, 1, 5);
 
         string diceCommand = ResolveDiceCommand(action, context);
+
+        executionService.RequestHostDiceRoll(clampedMax, clampedCount);
 
         for (int i = 0; i < clampedCount; i++)
             executionService.RequestBroadcast($"{diceCommand} {clampedMax}");

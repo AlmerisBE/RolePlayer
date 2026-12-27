@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Engines;
+namespace RolePlayer.Core.GameEngine.Engines;
 
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,6 +102,9 @@ public class StateMachineEngine : IGameEngine {
     public bool AllowChatRegistration { get; set; } = false;
 
     public event Action<string>? BroadcastRequested;
+    public event Action<GameBroadcastRequest>? TargetedBroadcastRequested;
+    public event Action<RoundPayoutEvent>? PayoutsRecorded;
+    public event Action<int, int>? HostDiceRollRequested;
     public event Action? GameFinished;
     public event Action? ParticipantsChanged;
     public event Action? BetsChanged;
@@ -127,6 +130,9 @@ public class StateMachineEngine : IGameEngine {
         this.utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
 
         this.actionExecutionService.BroadcastRequested += this.OnActionBroadcastRequested;
+        this.actionExecutionService.TargetedBroadcastRequested += this.OnActionTargetedBroadcastRequested;
+        this.actionExecutionService.PayoutsRecordedRequested += this.OnActionPayoutsRecordedRequested;
+        this.actionExecutionService.HostDiceRollRequested += this.OnActionHostDiceRollRequested;
         this.actionExecutionService.StageAdvanceRequested += this.AdvanceStage;
         this.actionExecutionService.GameStopRequested += this.Stop;
         this.actionExecutionService.ParticipantsChangedRequested += this.OnActionParticipantsChanged;
@@ -140,6 +146,9 @@ public class StateMachineEngine : IGameEngine {
     }
 
     private void OnActionBroadcastRequested(string msg) => this.BroadcastRequested?.Invoke(msg);
+    private void OnActionTargetedBroadcastRequested(GameBroadcastRequest req) => this.TargetedBroadcastRequested?.Invoke(req);
+    private void OnActionPayoutsRecordedRequested(RoundPayoutEvent evt) => this.PayoutsRecorded?.Invoke(evt);
+    private void OnActionHostDiceRollRequested(int maxRoll, int count) => this.HostDiceRollRequested?.Invoke(maxRoll, count);
 
     private void OnActionParticipantsChanged() {
         this.participantsSnapshot = null;
@@ -431,9 +440,31 @@ public class StateMachineEngine : IGameEngine {
         return false;
     }
 
+    public bool CanHandleEvent(GameEvent gameEvent) {
+        if (!this.IsRunning || this.currentStage == null || gameEvent == null) return false;
+
+        var previousEvent = this.context.CurrentEvent;
+        this.context.CurrentEvent = gameEvent;
+        try {
+            var modules = this.currentStage.ActiveModules;
+            for (int i = 0; i < modules.Count; i++) {
+                var module = modules[i];
+                if (!this.IsModuleTriggeredByEvent(module, gameEvent)) continue;
+                if (this.conditionEvaluator.EvaluateAll(module.ConditionExpressions, this.context)) return true;
+            }
+            return false;
+        }
+        finally {
+            this.context.CurrentEvent = previousEvent;
+        }
+    }
+
     public void Dispose() {
         this.Stop();
         this.actionExecutionService.BroadcastRequested -= this.OnActionBroadcastRequested;
+        this.actionExecutionService.TargetedBroadcastRequested -= this.OnActionTargetedBroadcastRequested;
+        this.actionExecutionService.PayoutsRecordedRequested -= this.OnActionPayoutsRecordedRequested;
+        this.actionExecutionService.HostDiceRollRequested -= this.OnActionHostDiceRollRequested;
         this.actionExecutionService.StageAdvanceRequested -= this.AdvanceStage;
         this.actionExecutionService.GameStopRequested -= this.Stop;
         this.actionExecutionService.ParticipantsChangedRequested -= this.OnActionParticipantsChanged;

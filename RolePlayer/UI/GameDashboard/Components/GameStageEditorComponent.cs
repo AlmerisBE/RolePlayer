@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard.Components;
+namespace RolePlayer.UI.GameDashboard.Components;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -189,6 +189,25 @@ public class GameStageEditorComponent {
                 ImGui.EndCombo();
             }
 
+            if (SupportsAudienceParameter(action.ActionType)) {
+                ImGui.SameLine();
+                string currentAudience = action.Parameters.TryGetValue("Audience", out var aud) && !string.IsNullOrWhiteSpace(aud)
+                    ? aud
+                    : nameof(MessageAudience.Public);
+                ImGui.SetNextItemWidth(130f);
+                if (ImGui.BeginCombo($"##Audience_{i}", currentAudience)) {
+                    foreach (MessageAudience audVal in Enum.GetValues(typeof(MessageAudience))) {
+                        string audName = audVal.ToString();
+                        if (ImGui.Selectable(audName, currentAudience.Equals(audName, StringComparison.OrdinalIgnoreCase))) {
+                            action.Parameters["Audience"] = audName;
+                            changed = true;
+                        }
+                    }
+                    ImGui.EndCombo();
+                }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("games_editor_audience"));
+            }
+
             ImGui.SameLine();
             this.DrawDictionaryEditor($"Params##Act_{i}", action.Parameters, ref changed, true);
 
@@ -342,5 +361,13 @@ public class GameStageEditorComponent {
             dict.Remove(keyToRemove);
             changed = true;
         }
+    }
+
+    private static bool SupportsAudienceParameter(string actionType) {
+        return actionType.Equals("BroadcastMessage", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("PlaceBet", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("ResolveSlots777", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("ResolveCasinoBlackjack", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("ResolveDicePoker", StringComparison.OrdinalIgnoreCase);
     }
 }

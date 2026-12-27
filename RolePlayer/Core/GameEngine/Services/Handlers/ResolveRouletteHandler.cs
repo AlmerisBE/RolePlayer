@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services.Handlers;
+namespace RolePlayer.Core.GameEngine.Services.Handlers;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -74,6 +74,7 @@ public class ResolveRouletteHandler : IGameActionHandler {
 
         context.ActiveBets.Clear();
         executionService.RequestBetsChange();
+        executionService.RequestPayoutsRecorded(context.LastRoundPayouts.ToArray());
 
         context.Variables["roulette_last_winners"] = winnerSummaries.Count > 0
             ? string.Join(" | ", winnerSummaries)
