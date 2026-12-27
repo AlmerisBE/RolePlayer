@@ -1,9 +1,10 @@
-﻿namespace RolePlayer.UI.MainWindow.Components.Games;
+namespace RolePlayer.UI.MainWindow.Components.Games;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using RolePlayer.Core.GameEngine.Contracts;
+using RolePlayer.Core.GameEngine.Models;
 using RolePlayer.UI.GameDashboard.Contracts;
 using RolePlayer.UI.GameDashboard.Windows;
 using RolePlayer.UI.Localization.Contracts;
@@ -16,6 +17,7 @@ public class GamesListComponent {
     private ILocalizationService localization;
     private IGameDashboardPresenter dashboardPresenter;
     private GameDashboardWindow dashboardWindow;
+    private ICasinoDashboardWindow casinoWindow;
     private IGameSerializerService serializerService;
     private IGameEditorWindow editorWindow;
 
@@ -24,6 +26,7 @@ public class GamesListComponent {
         ILocalizationService localization,
         IGameDashboardPresenter dashboardPresenter,
         GameDashboardWindow dashboardWindow,
+        ICasinoDashboardWindow casinoWindow,
         IGameSerializerService serializerService,
         IGameEditorWindow editorWindow) {
 
@@ -31,13 +34,28 @@ public class GamesListComponent {
         this.localization = localization;
         this.dashboardPresenter = dashboardPresenter;
         this.dashboardWindow = dashboardWindow;
+        this.casinoWindow = casinoWindow;
         this.serializerService = serializerService;
         this.editorWindow = editorWindow;
     }
 
     public void Draw() {
+        string casinoText = this.localization.Translate("casino_mode_button");
         string syncText = this.localization.Translate("games_restore_defaults");
         string createText = this.localization.Translate("games_create_new");
+
+        bool isSoloRunning = this.dashboardPresenter.CurrentState != SessionState.Inactive;
+
+        ImGui.BeginDisabled(isSoloRunning);
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.75f, 0.52f, 0.14f, 1.0f));
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Dice, casinoText)) {
+            this.casinoWindow.OpenCasinoWindow();
+        }
+        ImGui.PopStyleColor();
+        if (isSoloRunning && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+            ImGui.SetTooltip(this.localization.Translate("casino_mode_disabled_tooltip"));
+        }
+        ImGui.EndDisabled();
 
         ImGui.PushFont(UiBuilder.IconFont);
         float syncIconWidth = ImGui.CalcTextSize(FontAwesomeIcon.Sync.ToIconString()).X;
@@ -52,7 +70,9 @@ public class GamesListComponent {
 
         float totalWidth = syncBtnWidth + createBtnWidth + ImGui.GetStyle().ItemSpacing.X;
 
-        ImGui.SetCursorPosX(ImGui.GetWindowContentRegionMax().X - totalWidth);
+        ImGui.SameLine();
+        float rightX = ImGui.GetWindowContentRegionMax().X - totalWidth;
+        if (rightX > ImGui.GetCursorPosX()) ImGui.SetCursorPosX(rightX);
 
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Sync, syncText)) {
             this.libraryService.RestoreDefaultGames();
