@@ -27,6 +27,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 { "TrackBets", "true" }
             },
             InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) {
+                { "min_bet", 1000L },
                 { "lane_count", 4 },
                 { "track_length", 10 },
                 { "race_interval", 5 },
@@ -42,6 +43,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                 { "derby_auto_running", false }
             },
             ExposedVariables = new List<GameVariableDefinition> {
+                new GameVariableDefinition { Key = "min_bet", Label = "Minimum Bet (Gil)", Type = "Number" },
                 new GameVariableDefinition { Key = "lane_count", Label = "Number of Racers (2-8)", Type = "Number" },
                 new GameVariableDefinition { Key = "track_length", Label = "Track Steps to Finish", Type = "Number" },
                 new GameVariableDefinition { Key = "race_interval", Label = "Auto-Race Interval (Seconds)", Type = "Number" },
@@ -100,9 +102,11 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "RequireTarget", "true" },
                                         { "AllowMultipleTargets", "true" },
+                                        { "MinBet", "{Var.min_bet}" },
                                         { "Audience", "PrivateToSender" },
                                         { "ConfirmMessage", "[Chocobo Derby] {Event.Sender} wagers {Bet.Amount}g on #{Bet.Target}!" },
-                                        { "InvalidSyntaxMessage", "[Chocobo Derby] Invalid bet. Use !bet <amount> <1..{Var.lane_count}>." }
+                                        { "InvalidSyntaxMessage", "[Chocobo Derby] Invalid bet. Use !bet <amount> <1..{Var.lane_count}>." },
+                                        { "OutOfBoundsMessage", "[Chocobo Derby] Bet must be at least {Var.min_bet}g." }
                                     }
                                 }
                             }
@@ -184,7 +188,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                         new GameModuleConfig {
                             ModuleType = "ChatListener",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!pause" } },
-                            ConditionExpressions = new List<string> { "Var.derby_has_winner == false" },
+                            ConditionExpressions = new List<string> { "Event.IsHost == true && Var.derby_has_winner == false" },
                             OnTriggerActions = new List<GameActionConfig> {
                                 new GameActionConfig {
                                     ActionType = "SetVariable",
@@ -279,7 +283,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
         return new GameModuleConfig {
             ModuleType = "ChatListener",
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!step" } },
-            ConditionExpressions = new List<string> { "Event.Sender != '' && Var.derby_has_winner == false" },
+            ConditionExpressions = new List<string> { "Event.IsHost == true && Var.derby_has_winner == false" },
             OnTriggerActions = new List<GameActionConfig> {
                 new GameActionConfig {
                     ActionType = "AdvanceChocoboDerby",
@@ -293,7 +297,7 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
         return new GameModuleConfig {
             ModuleType = "ChatListener",
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Command", "!race" } },
-            ConditionExpressions = new List<string> { "Var.derby_has_winner == false" },
+            ConditionExpressions = new List<string> { "Event.IsHost == true && Var.derby_has_winner == false" },
             OnTriggerActions = new List<GameActionConfig> {
                 new GameActionConfig {
                     ActionType = "SetVariable",

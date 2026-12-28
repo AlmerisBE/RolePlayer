@@ -110,12 +110,13 @@ public class ResolveRouletteHandler : IGameActionHandler {
         IGameActionExecutionService executionService) {
 
         string normalized = NormalizeOption(targetOption);
-        if (int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out int straightNum) &&
-            straightNum >= 0 && straightNum <= 36 && straightNum == pocket) {
+        if ((int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out int straightNum) &&
+             straightNum >= 0 && straightNum <= 36 && straightNum == pocket) ||
+            (pocket == 0 && normalized is "zero" or "green" or "vert")) {
             return this.GetIntParam(action, "StraightMultiplier", 36, context, executionService);
         }
 
-        if (normalized is "1st12" or "2nd12" or "3rd12" or "col1" or "col2" or "col3")
+        if (normalized is "1st12" or "1-12" or "2nd12" or "13-24" or "3rd12" or "25-36" or "col1" or "c1" or "col2" or "c2" or "col3" or "c3")
             return this.GetIntParam(action, "DozenColumnMultiplier", 3, context, executionService);
 
         return this.GetIntParam(action, "EvenMoneyMultiplier", 2, context, executionService);

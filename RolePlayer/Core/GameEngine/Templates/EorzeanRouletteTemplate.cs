@@ -47,7 +47,7 @@ public class EorzeanRouletteTemplate : IDefaultGameTemplate {
                             ActionType = "ClearBets",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                 { "Scope", "All" },
-                                { "ClearLastPayouts", "true" }
+                                { "ClearLastPayouts", "false" }
                             }
                         },
                         new GameActionConfig {

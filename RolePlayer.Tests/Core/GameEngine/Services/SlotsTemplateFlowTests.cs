@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Tests.Core.GameEngine.Services;
+namespace RolePlayer.Tests.Core.GameEngine.Services;
 
 using Dalamud.Plugin.Services;
 using NSubstitute;
@@ -61,6 +61,12 @@ public class SlotsTemplateFlowTests {
         engine.Initialize(new GameSessionConfig { Game = template });
         engine.Start();
 
+        // 0. 1-gil exploit is rejected by min_bet (5,000g)
+        broadcasts.Clear();
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Exploiter", Message = "!bet 1" });
+        Assert.Empty(engine.ActiveBets);
+        Assert.Contains(broadcasts, b => b.Contains("Minimum stake"));
+
         // 1. Player sets 200k stake via !spin 200k
         engine.ProcessEvent(new ChatGameEvent { Sender = "Ysaline Sylv'anir", Message = "!spin 200k" });
         Assert.Equal("Ysaline Sylv'anir", engine.Variables["slots_active_player"]);
@@ -75,7 +81,7 @@ public class SlotsTemplateFlowTests {
         engine.ProcessEvent(new EmoteGameEvent { Sender = "Random Bystander", EmoteId = 28 });
         Assert.DoesNotContain("/random 7", broadcasts);
 
-        // Spin #1: Ysaline pulls /poke (28) -> rolls [1, 5, 1] -> Pair (2x) = 400,000g (net +200,000g)
+        // Spin #1: Ysaline pulls /poke (28) -> rolls [1, 5, 1] -> Pair (1.5x) = 300,000g (net +100,000g)
         engine.ProcessEvent(new EmoteGameEvent { Sender = "Ysaline Sylv'anir", EmoteId = 28 });
         Assert.Equal(3, broadcasts.Count(b => b == "/random 7"));
         broadcasts.Clear();
@@ -85,10 +91,10 @@ public class SlotsTemplateFlowTests {
         engine.ProcessEvent(new DiceRollGameEvent { Sender = "Ysaline Sylv'anir", Roll = 1, MaxRoll = 7, IsLocalPlayer = true });
 
         Assert.Single(broadcasts);
-        Assert.Contains("400,000g", broadcasts[0]);
-        Assert.Contains("+200,000g (Bank pays)", broadcasts[0]);
+        Assert.Contains("300,000g", broadcasts[0]);
+        Assert.Contains("+100,000g (Bank pays)", broadcasts[0]);
 
-        // 2. Spin #2: Ysaline pulls /poke AGAIN without typing any chat command -> keeps 200k stake, loses [1, 2, 3] -> net -200k -> cumulative 0g!
+        // 2. Spin #2: Ysaline pulls /poke AGAIN without typing any chat command -> keeps 200k stake, loses [1, 2, 3] -> net -200k -> cumulative -100,000g!
         broadcasts.Clear();
         engine.ProcessEvent(new EmoteGameEvent { Sender = "Ysaline Sylv'anir", EmoteId = 28 });
         Assert.Equal(3, broadcasts.Count(b => b == "/random 7"));
@@ -100,9 +106,9 @@ public class SlotsTemplateFlowTests {
 
         Assert.Single(broadcasts);
         Assert.Contains("-200,000g", broadcasts[0]);
-        Assert.Contains("0g (Settled)", broadcasts[0]);
+        Assert.Contains("-100,000g (Owes Bank)", broadcasts[0]);
 
-        // 3. Spin #3: Ysaline changes stake via !bet 50k, then pulls /poke -> Pair (2x) = 100,000g (net +50,000g)
+        // 3. Spin #3: Ysaline changes stake via !bet 50k, then pulls /poke -> Pair (1.5x) = 75,000g (net +25,000g -> cumulative -75,000g)
         broadcasts.Clear();
         engine.ProcessEvent(new ChatGameEvent { Sender = "Ysaline Sylv'anir", Message = "!bet 50k" });
         Assert.Contains(broadcasts, b => b.Contains("50,000g"));
@@ -117,8 +123,8 @@ public class SlotsTemplateFlowTests {
         engine.ProcessEvent(new DiceRollGameEvent { Sender = "Ysaline Sylv'anir", Roll = 4, MaxRoll = 7, IsLocalPlayer = true });
 
         Assert.Single(broadcasts);
-        Assert.Contains("100,000g", broadcasts[0]);
-        Assert.Contains("+50,000g (Bank pays)", broadcasts[0]);
+        Assert.Contains("75,000g", broadcasts[0]);
+        Assert.Contains("-75,000g (Owes Bank)", broadcasts[0]);
 
         // 4. Spin #4: Another player walks up and pulls /poke directly without typing !bet -> uses 10,000g default_stake, loses -> -10,000g
         broadcasts.Clear();
@@ -134,13 +140,13 @@ public class SlotsTemplateFlowTests {
         Assert.Contains("Guest Player", broadcasts[0]);
         Assert.Contains("-10,000g (Owes Bank)", broadcasts[0]);
 
-        // 5. Check !balance -> Ysaline +50k (Bank pays), Guest Player -10k (Owes Bank), Bank -40k
+        // 5. Check !balance -> Ysaline -75k (Owes Bank), Guest Player -10k (Owes Bank), Bank +85k
         broadcasts.Clear();
         engine.ProcessEvent(new ChatGameEvent { Sender = "Ysaline Sylv'anir", Message = "!balance" });
         Assert.Single(broadcasts);
-        Assert.Contains("Ysaline Sylv'anir: +50,000g (Bank pays)", broadcasts[0]);
+        Assert.Contains("Ysaline Sylv'anir: -75,000g (Owes Bank)", broadcasts[0]);
         Assert.Contains("Guest Player: -10,000g (Owes Bank)", broadcasts[0]);
-        Assert.Contains("Bank: -40,000g", broadcasts[0]);
+        Assert.Contains("Bank: +85,000g", broadcasts[0]);
 
         // 6. Cashout Guest Player -> Guest Player owes 10,000g to Bank and resets to 0g
         broadcasts.Clear();
@@ -150,6 +156,6 @@ public class SlotsTemplateFlowTests {
 
         var ledger = Assert.IsType<Dictionary<string, long>>(engine.Variables["__slots_player_ledger"]);
         Assert.Equal(0L, ledger["Guest Player"]);
-        Assert.Equal(50_000L, ledger["Ysaline Sylv'anir"]);
+        Assert.Equal(-75_000L, ledger["Ysaline Sylv'anir"]);
     }
 }

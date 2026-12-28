@@ -66,7 +66,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         }
 
         if (mode.Equals("Settle", StringComparison.OrdinalIgnoreCase))
-            this.HandleSettle(context, hands, prefix, executionService);
+            this.HandleSettle(action, context, hands, prefix, executionService);
     }
 
     private void HandleInitRound(
@@ -96,7 +96,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
 
         if (hands.Count > 0) {
             string roster = string.Join(", ", hands.Keys);
-            executionService.RequestBroadcast($"{prefix} Round started for {roster}! Roll /random 6 {handSize} times for your initial hand.");
+            executionService.RequestBroadcast($"{prefix} Bets locked for {roster}! Roll /random 6 {handSize} times for your initial hand.");
         }
     }
 
@@ -113,6 +113,8 @@ public class ResolveDicePokerHandler : IGameActionHandler {
 
         string playerName = diceEvent.Sender;
         if (string.IsNullOrWhiteSpace(playerName)) return;
+
+        if (!HasActiveBet(context, playerName)) return;
 
         if (!hands.TryGetValue(playerName, out var hand)) {
             hand = new PokerHandState {
@@ -225,6 +227,7 @@ public class ResolveDicePokerHandler : IGameActionHandler {
     }
 
     private void HandleSettle(
+        GameActionConfig action,
         GameSessionContext context,
         Dictionary<string, PokerHandState> hands,
         string prefix,
@@ -255,8 +258,14 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         int bestTie = rankContenders.Count > 0 ? rankContenders.Max(h => h.TieBreaker) : 0;
         var winners = rankContenders.Where(h => h.TieBreaker == bestTie && h.HandRank > 0).ToList();
 
-        long perWinnerPayout = winners.Count > 0 ? totalPool / winners.Count : 0L;
-        long remainder = winners.Count > 0 ? totalPool % winners.Count : 0L;
+        int rakePercent = this.GetIntParam(action, "HouseRakePercent", 0, context, executionService, 0, 50);
+        long houseCut = winners.Count > 0 && evaluatedHands.Count >= 2 && rakePercent > 0 && totalPool > 0
+            ? (long)Math.Floor(totalPool * (rakePercent / 100.0))
+            : 0L;
+        long distributablePool = Math.Max(0L, totalPool - houseCut);
+
+        long perWinnerPayout = winners.Count > 0 ? distributablePool / winners.Count : 0L;
+        long remainder = winners.Count > 0 ? distributablePool % winners.Count : 0L;
 
         var winnerNames = new List<string>(winners.Count);
 
@@ -293,15 +302,26 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         context.ActiveBets.Clear();
         hands.Clear();
         executionService.RequestBetsChange();
-        executionService.RequestPayoutsRecorded(context.LastRoundPayouts.ToArray());
+        executionService.RequestPayoutsRecorded(context.LastRoundPayouts.ToArray(), houseCut);
 
+        string rakeSuffix = houseCut > 0 ? $" | Bank: +{this.amountParser.Format(houseCut)}g" : string.Empty;
         string winnerSummary = winnerNames.Count > 0
-            ? $"Winner(s): {string.Join(", ", winnerNames)} -> {this.amountParser.Format(perWinnerPayout)}g each ({this.amountParser.Format(totalPool)}g pot)!"
+            ? $"Winner(s): {string.Join(", ", winnerNames)} -> {this.amountParser.Format(perWinnerPayout)}g each ({this.amountParser.Format(distributablePool)}g pot{rakeSuffix})!"
             : $"No valid hands rolled — stakes refunded ({this.amountParser.Format(totalPool)}g pot).";
 
         context.Variables["poker_winner"] = winnerNames.Count > 0 ? string.Join(", ", winnerNames) : string.Empty;
         context.Variables["poker_all_ready"] = false;
         executionService.RequestBroadcast($"{prefix} {winnerSummary}");
+    }
+
+    private static bool HasActiveBet(GameSessionContext context, string playerName) {
+        for (int i = 0; i < context.ActiveBets.Count; i++) {
+            if (context.ActiveBets[i].PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase) &&
+                context.ActiveBets[i].Amount > 0L) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void EvaluateHand(PokerHandState hand) {
@@ -312,15 +332,21 @@ public class ResolveDicePokerHandler : IGameActionHandler {
             return;
         }
 
-        var counts = new int[10];
+        var counts = new Dictionary<int, int>();
         foreach (int d in hand.Dice) {
-            if (d >= 1 && d <= 9) counts[d]++;
+            if (d < 1) continue;
+            counts.TryGetValue(d, out int existing);
+            counts[d] = existing + 1;
         }
 
-        var groups = new List<(int Face, int Count)>();
-        for (int face = 9; face >= 1; face--) {
-            if (counts[face] > 0) groups.Add((face, counts[face]));
+        if (counts.Count == 0) {
+            hand.HandRank = 0;
+            hand.TieBreaker = 0;
+            hand.HandLabel = "Empty";
+            return;
         }
+
+        var groups = counts.Select(kvp => (Face: kvp.Key, Count: kvp.Value)).ToList();
         groups.Sort((a, b) => {
             int cmp = b.Count.CompareTo(a.Count);
             return cmp != 0 ? cmp : b.Face.CompareTo(a.Face);
@@ -328,83 +354,86 @@ public class ResolveDicePokerHandler : IGameActionHandler {
 
         bool isStraight = false;
         int straightHigh = 0;
-        if (hand.Dice.Count == 5) {
-            var distinctFaces = new List<int>();
-            for (int face = 1; face <= 9; face++)
-                if (counts[face] > 0) distinctFaces.Add(face);
-
-            if (distinctFaces.Count == 5) {
-                bool contiguous = true;
-                for (int i = 1; i < distinctFaces.Count; i++) {
-                    if (distinctFaces[i] != distinctFaces[i - 1] + 1) {
-                        contiguous = false;
-                        break;
-                    }
+        if (hand.Dice.Count == 5 && counts.Count == 5) {
+            var distinctFaces = counts.Keys.OrderBy(f => f).ToList();
+            bool contiguous = true;
+            for (int i = 1; i < distinctFaces.Count; i++) {
+                if (distinctFaces[i] != distinctFaces[i - 1] + 1) {
+                    contiguous = false;
+                    break;
                 }
-                if (contiguous) {
-                    isStraight = true;
-                    straightHigh = distinctFaces[4];
-                }
+            }
+            if (contiguous) {
+                isStraight = true;
+                straightHigh = distinctFaces[4];
             }
         }
 
         int topCount = groups[0].Count;
         int secondCount = groups.Count > 1 ? groups[1].Count : 0;
+        int fullTieBreaker = ComputeFullTieBreaker(groups);
 
         if (topCount >= 5) {
-            hand.HandRank = 7;
+            hand.HandRank = 8;
             hand.TieBreaker = groups[0].Face;
             hand.HandLabel = $"Five {FormatFace(groups[0].Face)}s";
             return;
         }
 
         if (topCount == 4) {
-            hand.HandRank = 6;
-            hand.TieBreaker = groups[0].Face * 100 + (groups.Count > 1 ? groups[1].Face : 0);
+            hand.HandRank = 7;
+            hand.TieBreaker = fullTieBreaker;
             hand.HandLabel = $"Four {FormatFace(groups[0].Face)}s";
             return;
         }
 
         if (topCount == 3 && secondCount == 2) {
-            hand.HandRank = 5;
-            hand.TieBreaker = groups[0].Face * 100 + groups[1].Face;
+            hand.HandRank = 6;
+            hand.TieBreaker = fullTieBreaker;
             hand.HandLabel = $"Full House ({FormatFace(groups[0].Face)}s full of {FormatFace(groups[1].Face)}s)";
             return;
         }
 
         if (isStraight) {
-            hand.HandRank = 4;
+            hand.HandRank = 5;
             hand.TieBreaker = straightHigh;
             hand.HandLabel = $"Straight ({FormatFace(straightHigh)} high)";
             return;
         }
 
         if (topCount == 3) {
-            hand.HandRank = 3;
-            hand.TieBreaker = groups[0].Face * 100 + (groups.Count > 1 ? groups[1].Face : 0);
+            hand.HandRank = 4;
+            hand.TieBreaker = fullTieBreaker;
             hand.HandLabel = $"Three {FormatFace(groups[0].Face)}s";
             return;
         }
 
         if (topCount == 2 && secondCount == 2) {
-            int kicker = groups.Count > 2 ? groups[2].Face : 0;
-            hand.HandRank = 2;
-            hand.TieBreaker = groups[0].Face * 10000 + groups[1].Face * 100 + kicker;
+            hand.HandRank = 3;
+            hand.TieBreaker = fullTieBreaker;
             hand.HandLabel = $"Two Pair ({FormatFace(groups[0].Face)}s & {FormatFace(groups[1].Face)}s)";
             return;
         }
 
         if (topCount == 2) {
-            int kicker = groups.Count > 1 ? groups[1].Face : 0;
-            hand.HandRank = 1;
-            hand.TieBreaker = groups[0].Face * 100 + kicker;
+            hand.HandRank = 2;
+            hand.TieBreaker = fullTieBreaker;
             hand.HandLabel = $"Pair of {FormatFace(groups[0].Face)}s";
             return;
         }
 
-        hand.HandRank = 0;
-        hand.TieBreaker = groups[0].Face;
+        hand.HandRank = 1;
+        hand.TieBreaker = fullTieBreaker;
         hand.HandLabel = $"{FormatFace(groups[0].Face)} High";
+    }
+
+    private static int ComputeFullTieBreaker(List<(int Face, int Count)> orderedGroups) {
+        int score = 0;
+        int limit = Math.Min(orderedGroups.Count, 5);
+        for (int i = 0; i < limit; i++) {
+            score = score * 20 + Math.Clamp(orderedGroups[i].Face, 0, 19);
+        }
+        return score;
     }
 
     private static bool AreAllHandsReady(Dictionary<string, PokerHandState> hands) {

@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Tests.Core.GameEngine.Services;
+namespace RolePlayer.Tests.Core.GameEngine.Services;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -93,5 +93,54 @@ public class DicePokerHandlerTests {
         Assert.Equal(100_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Alice").TotalPayout);
         Assert.Equal(0L, context.LastRoundPayouts.First(p => p.PlayerName == "Bob").TotalPayout);
         Assert.NotEmpty(broadcasts);
+    }
+
+    [Fact]
+    public void ResolveDicePoker_HighCardWinsWithFullKickersAndAppliesHouseRake() {
+        var exec = CreateExecutionService(out var broadcasts);
+        RoundPayoutEvent? recorded = null;
+        exec.PayoutsRecordedRequested += evt => recorded = evt;
+
+        var context = new GameSessionContext();
+        var placeBet = new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> { { "RequireTarget", "false" }, { "ReplaceExisting", "true" } }
+        };
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet 10k" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k" };
+        exec.Execute(placeBet, context);
+
+        exec.Execute(new GameActionConfig {
+            ActionType = "ResolveDicePoker",
+            Parameters = new Dictionary<string, string> { { "Mode", "InitRound" }, { "HandSize", "5" } }
+        }, context);
+
+        var rollAction = new GameActionConfig {
+            ActionType = "ResolveDicePoker",
+            Parameters = new Dictionary<string, string> { { "Mode", "RollDice" }, { "DiceSides", "6" }, { "HandSize", "5" } }
+        };
+
+        // Alice: [6, 5, 4, 2, 1] (6 High, 3rd kicker = 4) vs Bob: [6, 5, 3, 2, 1] (6 High, 3rd kicker = 3)
+        foreach (int r in new[] { 6, 5, 4, 2, 1 }) {
+            context.CurrentEvent = new DiceRollGameEvent { Sender = "Alice", Roll = r, MaxRoll = 6 };
+            exec.Execute(rollAction, context);
+        }
+        foreach (int r in new[] { 6, 5, 3, 2, 1 }) {
+            context.CurrentEvent = new DiceRollGameEvent { Sender = "Bob", Roll = r, MaxRoll = 6 };
+            exec.Execute(rollAction, context);
+        }
+
+        exec.Execute(new GameActionConfig {
+            ActionType = "ResolveDicePoker",
+            Parameters = new Dictionary<string, string> { { "Mode", "Settle" }, { "HouseRakePercent", "10" } }
+        }, context);
+
+        Assert.NotNull(recorded);
+        Assert.Equal(2_000L, recorded!.BankCommissionDelta);
+        Assert.Equal(18_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Alice").TotalPayout);
+        Assert.Equal(0L, context.LastRoundPayouts.First(p => p.PlayerName == "Bob").TotalPayout);
+        Assert.Contains("Alice (6 High)", broadcasts.Last());
     }
 }

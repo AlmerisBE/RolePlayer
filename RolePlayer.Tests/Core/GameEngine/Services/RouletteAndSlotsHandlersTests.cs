@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Tests.Core.GameEngine.Services;
+namespace RolePlayer.Tests.Core.GameEngine.Services;
 
 using NSubstitute;
 using RolePlayer.Core.GameEngine.Contracts;
@@ -88,15 +88,32 @@ public class RouletteAndSlotsHandlersTests {
         Assert.Single(broadcasts);
         Assert.Contains("32 (Red)", broadcasts[0]);
 
-        // Test roll 37 mapping to 0 (Green)
+        // Test roll 37 mapping to 0 (Green) — including zero/green/vert aliases paying 36x
         context.CurrentEvent = new ChatGameEvent { Sender = "Eve", Message = "!bet 10k 0" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Frank", Message = "!bet 10k green" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Grace", Message = "!bet 10k vert" };
         exec.Execute(placeBet, context);
         context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = 37, MaxRoll = 37, IsLocalPlayer = true };
         exec.Execute(resolveAction, context);
 
         Assert.Equal(0, context.Variables["roulette_pocket"]);
         Assert.Equal("Green", context.Variables["roulette_color"]);
-        Assert.Equal(360_000L, context.LastRoundPayouts.Single().TotalPayout);
+        Assert.Equal(360_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Eve").TotalPayout);
+        Assert.Equal(360_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Frank").TotalPayout);
+        Assert.Equal(360_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Grace").TotalPayout);
+
+        // Test dozen & column short aliases (1-12, c1) paying 3x on pocket 4
+        context.CurrentEvent = new ChatGameEvent { Sender = "Heidi", Message = "!bet 10k 1-12" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Ivan", Message = "!bet 10k c1" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = 4, MaxRoll = 37, IsLocalPlayer = true };
+        exec.Execute(resolveAction, context);
+
+        Assert.Equal(30_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Heidi").TotalPayout);
+        Assert.Equal(30_000L, context.LastRoundPayouts.First(p => p.PlayerName == "Ivan").TotalPayout);
     }
 
     [Fact]

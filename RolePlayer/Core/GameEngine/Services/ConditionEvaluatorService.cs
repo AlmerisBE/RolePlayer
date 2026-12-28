@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Services;
+namespace RolePlayer.Core.GameEngine.Services;
 
 using RolePlayer.Core.Expressions.Contracts;
 using RolePlayer.Core.GameEngine.Contracts;
@@ -115,6 +115,7 @@ public class ConditionEvaluatorService : IConditionEvaluatorService {
                 "arg1" => chat.GetArgument(1),
                 "arg2" => chat.GetArgument(2),
                 "arg3" => chat.GetArgument(3),
+                "ishost" => chat.IsLocalPlayer,
                 _ => null
             };
         }

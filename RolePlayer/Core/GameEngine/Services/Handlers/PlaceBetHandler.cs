@@ -53,7 +53,12 @@ public class PlaceBetHandler : IGameActionHandler {
             b.TargetOption.Equals(targetOption, StringComparison.OrdinalIgnoreCase));
 
         if (existingBet != null) {
-            existingBet.Amount = replaceExisting ? amount : existingBet.Amount + amount;
+            long updatedAmount = replaceExisting ? amount : existingBet.Amount + amount;
+            if (updatedAmount > maxBet) {
+                this.BroadcastOptionalMessage(action, "OutOfBoundsMessage", context, executionService, audience, sender, sourceChannel);
+                return;
+            }
+            existingBet.Amount = updatedAmount;
         }
         else {
             context.ActiveBets.Add(new PlayerBet {

@@ -13,6 +13,7 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         public bool IsStanding { get; set; }
         public bool IsBusted { get; set; }
         public bool IsDoubled { get; set; }
+        public bool PendingDouble { get; set; }
         public bool IsSettled { get; set; }
     }
 
@@ -46,6 +47,12 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
             MessageAudience audience = action.Parameters.TryGetValue("Audience", out var rawAud)
                 ? MessageAudienceParser.Parse(rawAud)
                 : MessageAudience.Public;
+
+            if (isDouble && context.CurrentEvent is ChatGameEvent) {
+                this.HandlePlayerDoubleCommand(context, hands, prefix, audience, executionService);
+                return;
+            }
+
             this.HandlePlayerDraw(context, hands, isDouble, prefix, audience, executionService);
             return;
         }
@@ -94,8 +101,49 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
 
         if (hands.Count > 0) {
             string names = string.Join(", ", hands.Keys);
-            executionService.RequestBroadcast($"{prefix} Round opened for: {names}. Roll /random 13 to draw cards, then !hit, !double, or !stand!");
+            executionService.RequestBroadcast($"{prefix} Bets locked for: {names}. Roll /random 13 to draw cards, then !double or !stand!");
         }
+    }
+
+    private void HandlePlayerDoubleCommand(
+        GameSessionContext context,
+        Dictionary<string, BlackjackHandState> hands,
+        string prefix,
+        MessageAudience audience,
+        IGameActionExecutionService executionService) {
+
+        string playerName = context.CurrentEvent?.Sender ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(playerName)) return;
+
+        var sourceChannel = (context.CurrentEvent as ChatGameEvent)?.Channel;
+        if (!HasActiveBet(context, playerName)) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, you have no active bet this round.", audience, playerName, sourceChannel);
+            return;
+        }
+
+        if (!hands.TryGetValue(playerName, out var hand)) {
+            hand = new BlackjackHandState { PlayerName = playerName };
+            hands[playerName] = hand;
+        }
+
+        if (hand.IsStanding || hand.IsBusted || hand.IsDoubled) return;
+
+        hand.IsDoubled = true;
+        hand.PendingDouble = true;
+        long newTotalBet = 0L;
+        foreach (var bet in context.ActiveBets) {
+            if (bet.PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase)) {
+                bet.Amount *= 2;
+                newTotalBet += bet.Amount;
+            }
+        }
+
+        executionService.RequestBetsChange();
+        executionService.RequestBroadcast(
+            $"{prefix} {playerName} doubles down ({this.amountParser.Format(newTotalBet)}g)! Roll /random 13 once for your final card.",
+            audience,
+            playerName,
+            sourceChannel);
     }
 
     private void HandlePlayerDraw(
@@ -111,6 +159,8 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         string playerName = context.CurrentEvent.Sender;
         if (string.IsNullOrWhiteSpace(playerName)) return;
 
+        if (!HasActiveBet(context, playerName)) return;
+
         if (!hands.TryGetValue(playerName, out var hand)) {
             hand = new BlackjackHandState { PlayerName = playerName };
             hands[playerName] = hand;
@@ -121,7 +171,11 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         int card = Math.Clamp(diceEvent.Roll, 1, 13);
         hand.Cards.Add(card);
 
-        if (isDouble && !hand.IsDoubled) {
+        if (hand.PendingDouble) {
+            hand.PendingDouble = false;
+            hand.IsStanding = true;
+        }
+        else if (isDouble && !hand.IsDoubled) {
             hand.IsDoubled = true;
             foreach (var bet in context.ActiveBets) {
                 if (bet.PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase))
@@ -167,6 +221,7 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         }
 
         hand.IsStanding = true;
+        hand.PendingDouble = false;
         int total = CalculateBestTotal(hand.Cards);
 
         context.Variables["bj_last_player"] = playerName;
@@ -185,6 +240,8 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
 
         if (context.CurrentEvent is not DiceRollGameEvent diceEvent) return;
 
+        if (CalculateBestTotal(dealerCards) >= 17) return;
+
         int card = Math.Clamp(diceEvent.Roll, 1, 13);
         dealerCards.Add(card);
 
@@ -197,6 +254,10 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
 
         string status = dealerBust ? " (Dealer BUST!)" : (dealerTotal >= 17 ? " (Dealer stands)" : " (Dealer draws again)");
         executionService.RequestBroadcast($"{prefix} Dealer draws {FormatCard(card)} -> [{FormatCards(dealerCards)}] = {dealerTotal}{status}");
+
+        if (!dealerBust && dealerTotal < 17) {
+            executionService.RequestHostDiceRoll(13, 1);
+        }
     }
 
     private void HandleSettle(
@@ -240,7 +301,11 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
             long payout = 0L;
             string label = "Loss";
 
-            if (playerBust) {
+            if (playerCards.Count == 0) {
+                payout = stake;
+                label = "No Hand (Refund)";
+            }
+            else if (playerBust) {
                 payout = 0L;
                 label = $"Bust ({playerTotal})";
             }
@@ -289,6 +354,16 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
 
         string playersSummary = outcomeSummaries.Count > 0 ? string.Join(" | ", outcomeSummaries) : "No bets";
         executionService.RequestBroadcast($"{prefix} Final — Dealer: {dealerSummary} || {playersSummary}");
+    }
+
+    private static bool HasActiveBet(GameSessionContext context, string playerName) {
+        for (int i = 0; i < context.ActiveBets.Count; i++) {
+            if (context.ActiveBets[i].PlayerName.Equals(playerName, StringComparison.OrdinalIgnoreCase) &&
+                context.ActiveBets[i].Amount > 0L) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int CalculateBestTotal(IReadOnlyList<int> cards) {

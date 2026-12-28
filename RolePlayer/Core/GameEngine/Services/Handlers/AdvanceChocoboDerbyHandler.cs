@@ -118,7 +118,7 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
 
             var record = new PayoutRecord {
                 PlayerName = bet.PlayerName,
-                BetDescription = $"#{targetLane} {racerName} ({this.amountParser.Format(bet.Amount)}g)",
+                BetDescription = $"#{bet.TargetOption.TrimStart('#')} ({this.amountParser.Format(bet.Amount)}g)",
                 StakeAmount = bet.Amount,
                 TotalPayout = payout,
                 OutcomeLabel = won ? "Winner" : "Loss"

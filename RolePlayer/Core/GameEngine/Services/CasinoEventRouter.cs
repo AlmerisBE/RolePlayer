@@ -67,7 +67,8 @@ public class CasinoEventRouter {
                     var rewrittenEvent = new ChatGameEvent {
                         Sender = chatEvent.Sender,
                         Channel = chatEvent.Channel,
-                        Message = rewrittenMessage
+                        Message = rewrittenMessage,
+                        IsLocalPlayer = chatEvent.IsLocalPlayer
                     };
 
                     return new CasinoRouteDecision {

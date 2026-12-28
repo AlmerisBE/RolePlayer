@@ -27,9 +27,10 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                 { "TrackBets", "true" }
             },
             InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) {
-                { "jackpot", 100000L },
-                { "jackpot_contribution", 5000L },
+                { "jackpot", 50000L },
+                { "jackpot_contribution_percent", 5 },
                 { "lever_emote_id", 28 },
+                { "min_bet", 5000L },
                 { "default_stake", 10000L },
                 { "slots_house_bank", 0L },
                 { "slots_session_house_bank", 0L },
@@ -40,8 +41,9 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
             },
             ExposedVariables = new List<GameVariableDefinition> {
                 new GameVariableDefinition { Key = "lever_emote_id", Label = "Lever Emote ID (Default: 28 /poke)", Type = "Emote" },
+                new GameVariableDefinition { Key = "min_bet", Label = "Minimum Spin Stake (Gil)", Type = "Number" },
                 new GameVariableDefinition { Key = "default_stake", Label = "Default Spin Stake (Gil)", Type = "Number" },
-                new GameVariableDefinition { Key = "jackpot_contribution", Label = "Jackpot Contribution Per Spin (Gil)", Type = "Number" },
+                new GameVariableDefinition { Key = "jackpot_contribution_percent", Label = "Jackpot Contribution (% of Stake)", Type = "Number" },
                 new GameVariableDefinition { Key = "slots_house_bank", Label = "Bank Total Earnings (Gil)", Type = "Number" }
             },
             Stages = new List<GameStage> {
@@ -55,7 +57,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                 { "Key", "emote_slots_777_jackpot" },
                                 { "TargetVar", "jackpot" },
-                                { "DefaultValue", "100000" }
+                                { "DefaultValue", "50000" }
                             }
                         },
                         new GameActionConfig {
@@ -69,7 +71,7 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         new GameActionConfig {
                             ActionType = "BroadcastMessage",
                             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                                { "Message", "[Slots 777] Online! Jackpot: {Var.jackpot}g. Use /poke (or configured lever emote) to spin ({Var.default_stake}g), set your stake with !bet <amount>, or check !balance / !cashout!" }
+                                { "Message", "[Slots 777] Online! Jackpot: {Var.jackpot}g. Use /poke (or configured lever emote) to spin ({Var.default_stake}g), set your stake with !bet <amount> (min {Var.min_bet}g), or check !balance / !cashout!" }
                             }
                         }
                     },
@@ -164,15 +166,15 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                                         { "DefaultStake", "{Var.default_stake}" },
                                         { "KeepStake", "true" },
                                         { "JackpotVar", "jackpot" },
-                                        { "JackpotContribution", "{Var.jackpot_contribution}" },
-                                        { "JackpotResetValue", "100000" },
+                                        { "JackpotContributionPercent", "{Var.jackpot_contribution_percent}" },
+                                        { "JackpotResetValue", "50000" },
                                         { "PersistentJackpotKey", "emote_slots_777_jackpot" },
                                         { "HouseBankVar", "slots_house_bank" },
                                         { "PersistentHouseBankKey", "emote_slots_777_house_bank" },
                                         { "ClearPlayerVar", "slots_active_player" },
                                         { "ClearLeverVar", "slots_lever_pulled" },
-                                        { "TripleMultiplier", "10" },
-                                        { "PairMultiplier", "2" },
+                                        { "TripleMultiplier", "15" },
+                                        { "PairMultiplier", "1.5" },
                                         { "Audience", "PrivateToSender" },
                                         { "ResultPrefix", "[Slots 777]" }
                                     }
@@ -197,10 +199,12 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         { "RequireTarget", "false" },
                         { "AllowMultipleTargets", "false" },
                         { "DefaultAmount", "{Var.default_stake}" },
+                        { "MinBet", "{Var.min_bet}" },
                         { "ReplaceExisting", "true" },
                         { "Audience", "PrivateToSender" },
                         { "ConfirmMessage", "[Slots 777] {Event.Sender} stake set to {Bet.Amount}g per spin! Pull the lever emote now!" },
-                        { "InvalidSyntaxMessage", "[Slots 777] Invalid stake. Use !bet <amount> (e.g. !bet 25k)." }
+                        { "InvalidSyntaxMessage", "[Slots 777] Invalid stake. Use !bet <amount> (e.g. !bet 25k)." },
+                        { "OutOfBoundsMessage", "[Slots 777] Minimum stake is {Var.min_bet}g." }
                     }
                 },
                 new GameActionConfig {

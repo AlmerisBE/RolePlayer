@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.API.GameEvents.Services;
+namespace RolePlayer.API.GameEvents.Services;
 
 using Dalamud.Game.Chat;
 using Dalamud.Game.Text.SeStringHandling;
@@ -135,10 +135,17 @@ public partial class ChatWatcher : IGameEventWatcher {
 
             if (this.RestrictToParticipants && !this.participants.Contains(senderName)) return;
 
+            string localName = this.objectTable.LocalPlayer?.Name != null
+                ? this.nameNormalizer.Normalize(this.objectTable.LocalPlayer.Name.TextValue)
+                : string.Empty;
+            bool isLocalPlayer = !string.IsNullOrEmpty(localName) &&
+                                 senderName.Equals(localName, StringComparison.OrdinalIgnoreCase);
+
             this.EventFired?.Invoke(new ChatGameEvent {
                 Sender = senderName,
                 Message = messageText,
-                Channel = channel.Value
+                Channel = channel.Value,
+                IsLocalPlayer = isLocalPlayer
             });
         }
     }

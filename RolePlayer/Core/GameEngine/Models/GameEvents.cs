@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Models;
+namespace RolePlayer.Core.GameEngine.Models;
 
 using System;
 using System.Collections.Generic;
@@ -19,6 +19,7 @@ public class ChatGameEvent : GameEvent {
     }
 
     public GameChatChannel Channel { get; init; }
+    public bool IsLocalPlayer { get; init; }
     public string Command { get; private set; } = string.Empty;
     public string RawArguments { get; private set; } = string.Empty;
     public IReadOnlyList<string> Arguments { get; private set; } = Array.Empty<string>();

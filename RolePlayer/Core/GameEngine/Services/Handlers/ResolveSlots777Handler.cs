@@ -67,10 +67,14 @@ public class ResolveSlots777Handler : IGameActionHandler {
 
         long stake = this.ResolvePlayerStake(action, context, executionService, playerName);
         long jackpotPool = ReadVariableLong(context, jackpotVarName, 0L);
-        long contribution = this.ResolveLongValue(action, "JackpotContribution", context, executionService, 0L);
 
-        int tripleMultiplier = this.GetIntParam(action, "TripleMultiplier", 10, context, executionService, 1, 1000);
-        int pairMultiplier = this.GetIntParam(action, "PairMultiplier", 2, context, executionService, 1, 1000);
+        double contributionPercent = this.GetDoubleParam(action, "JackpotContributionPercent", -1.0, context, executionService, 0.0, 100.0);
+        long contribution = contributionPercent >= 0.0
+            ? (long)Math.Floor(stake * (contributionPercent / 100.0))
+            : this.ResolveLongValue(action, "JackpotContribution", context, executionService, 0L);
+
+        double tripleMultiplier = this.GetDoubleParam(action, "TripleMultiplier", 10.0, context, executionService, 1.0, 1000.0);
+        double pairMultiplier = this.GetDoubleParam(action, "PairMultiplier", 2.0, context, executionService, 1.0, 1000.0);
         int jackpotNumber = this.GetIntParam(action, "JackpotSymbolNumber", reelSize, context, executionService, 1, reelSize);
 
         string[] symbols = this.ResolveSymbols(action, context, executionService, reelSize);
@@ -94,18 +98,18 @@ public class ResolveSlots777Handler : IGameActionHandler {
         long updatedJackpot = jackpotPool + (contribution > 0 ? contribution : 0L);
 
         if (isJackpot) {
-            long baseTriple = stake > 0 ? stake * tripleMultiplier : 0L;
+            long baseTriple = stake > 0 ? (long)Math.Round(stake * tripleMultiplier) : 0L;
             totalPayout = baseTriple + jackpotPool;
             updatedJackpot = this.ResolveLongValue(action, "JackpotResetValue", context, executionService, 100_000L);
             outcomeLabel = "JACKPOT 777";
         }
         else if (allMatch) {
-            totalPayout = stake > 0 ? stake * tripleMultiplier : 0L;
-            outcomeLabel = $"Triple ({tripleMultiplier}x)";
+            totalPayout = stake > 0 ? (long)Math.Round(stake * tripleMultiplier) : 0L;
+            outcomeLabel = $"Triple ({tripleMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x)";
         }
         else if (hasPair) {
-            totalPayout = stake > 0 ? stake * pairMultiplier : 0L;
-            outcomeLabel = $"Pair ({pairMultiplier}x)";
+            totalPayout = stake > 0 ? (long)Math.Round(stake * pairMultiplier) : 0L;
+            outcomeLabel = $"Pair ({pairMultiplier.ToString("0.##", CultureInfo.InvariantCulture)}x)";
         }
 
         if (!string.IsNullOrEmpty(jackpotVarName)) context.Variables[jackpotVarName] = updatedJackpot;
@@ -294,6 +298,23 @@ public class ResolveSlots777Handler : IGameActionHandler {
         return int.TryParse(formatted, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val)
             ? Math.Clamp(val, min, max)
             : Math.Clamp(fallback, min, max);
+    }
+
+    private double GetDoubleParam(
+        GameActionConfig action,
+        string key,
+        double fallback,
+        GameSessionContext context,
+        IGameActionExecutionService executionService,
+        double min,
+        double max) {
+
+        if (!action.Parameters.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) return fallback;
+
+        string formatted = executionService.FormatString(raw, context).Trim().Replace(',', '.');
+        return double.TryParse(formatted, NumberStyles.Float, CultureInfo.InvariantCulture, out double val)
+            ? Math.Clamp(val, min, max)
+            : fallback;
     }
 
     private long ResolveLongValue(

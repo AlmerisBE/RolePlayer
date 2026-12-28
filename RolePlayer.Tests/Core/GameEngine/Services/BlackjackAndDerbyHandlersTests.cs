@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Tests.Core.GameEngine.Services;
+namespace RolePlayer.Tests.Core.GameEngine.Services;
 
 using RolePlayer.Core.GameEngine.Contracts;
 using RolePlayer.Core.GameEngine.Models;
@@ -198,8 +198,14 @@ public class BlackjackAndDerbyHandlersTests {
 
         broadcasts.Clear();
 
+        // Non-host player cannot trigger !race or !step
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Alice", Message = "!race", Channel = broadcastChannel, IsLocalPlayer = false });
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Alice", Message = "!step 1", Channel = broadcastChannel, IsLocalPlayer = false });
+        Assert.Equal("Race in Progress", engine.CurrentStageName);
+        Assert.Empty(broadcasts);
+
         // !race triggers automatic mode and immediately rolls once
-        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!race", Channel = broadcastChannel });
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!race", Channel = broadcastChannel, IsLocalPlayer = true });
         Assert.Equal("Race in Progress (Auto)", engine.CurrentStageName);
         Assert.Equal(1, broadcasts.Count(m => m == expectedRollCommand));
         Assert.Single(engine.RemainingTimers);
@@ -209,8 +215,8 @@ public class BlackjackAndDerbyHandlersTests {
         framework.Update += NSubstitute.Raise.Event<Dalamud.Plugin.Services.IFramework.OnUpdateDelegate>(framework);
         Assert.Equal(2, broadcasts.Count(m => m == expectedRollCommand));
 
-        // !pause stops the automatic progression
-        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!pause", Channel = broadcastChannel });
+        // !pause stops the automatic progression (host only)
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!pause", Channel = broadcastChannel, IsLocalPlayer = true });
         Assert.Equal("Race Paused", engine.CurrentStageName);
         Assert.Empty(engine.RemainingTimers);
 
@@ -219,7 +225,7 @@ public class BlackjackAndDerbyHandlersTests {
         Assert.Equal(2, broadcasts.Count(m => m == expectedRollCommand));
 
         // !race resumes automatic progression
-        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!race", Channel = broadcastChannel });
+        engine.ProcessEvent(new ChatGameEvent { Sender = "Host", Message = "!race", Channel = broadcastChannel, IsLocalPlayer = true });
         Assert.Equal("Race in Progress (Auto)", engine.CurrentStageName);
         Assert.Equal(3, broadcasts.Count(m => m == expectedRollCommand));
 
@@ -234,6 +240,62 @@ public class BlackjackAndDerbyHandlersTests {
         nowUtc = nowUtc.AddSeconds(15);
         framework.Update += NSubstitute.Raise.Event<Dalamud.Plugin.Services.IFramework.OnUpdateDelegate>(framework);
         Assert.Equal(3, broadcasts.Count(m => m == expectedRollCommand));
+    }
+
+    [Fact]
+    public void ResolveCasinoBlackjack_DoubleChatCommandDoublesBetAndAutoStandsOnNextRoll_AndZeroCardHandRefunds() {
+        var exec = CreateExecutionService(out _);
+        var context = new GameSessionContext();
+
+        var placeBet = new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> { { "RequireTarget", "false" }, { "ReplaceExisting", "true" } }
+        };
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet 10k" };
+        exec.Execute(placeBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "IdleBob", Message = "!bet 10k" };
+        exec.Execute(placeBet, context);
+
+        exec.Execute(new GameActionConfig { ActionType = "ResolveCasinoBlackjack", Parameters = new Dictionary<string, string> { { "Mode", "InitRound" } } }, context);
+
+        var hitAction = new GameActionConfig { ActionType = "ResolveCasinoBlackjack", Parameters = new Dictionary<string, string> { { "Mode", "PlayerHit" } } };
+        var doubleAction = new GameActionConfig { ActionType = "ResolveCasinoBlackjack", Parameters = new Dictionary<string, string> { { "Mode", "PlayerDouble" } } };
+
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Alice", Roll = 6, MaxRoll = 13 };
+        exec.Execute(hitAction, context);
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Alice", Roll = 5, MaxRoll = 13 };
+        exec.Execute(hitAction, context);
+
+        // !double via ChatGameEvent doubles bet and arms PendingDouble
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!double" };
+        exec.Execute(doubleAction, context);
+        Assert.Equal(20_000L, context.ActiveBets.First(b => b.PlayerName == "Alice").Amount);
+
+        // Next /random 13 draws 10 (total 21) and auto-stands; subsequent roll is ignored
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Alice", Roll = 10, MaxRoll = 13 };
+        exec.Execute(hitAction, context);
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Alice", Roll = 10, MaxRoll = 13 };
+        exec.Execute(hitAction, context);
+        Assert.Equal(21, context.Variables["bj_last_total"]);
+
+        // Dealer busts (10 + 6 + 10 = 26)
+        var dealerDraw = new GameActionConfig { ActionType = "ResolveCasinoBlackjack", Parameters = new Dictionary<string, string> { { "Mode", "DealerDraw" } } };
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = 10, MaxRoll = 13, IsLocalPlayer = true };
+        exec.Execute(dealerDraw, context);
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = 6, MaxRoll = 13, IsLocalPlayer = true };
+        exec.Execute(dealerDraw, context);
+        context.CurrentEvent = new DiceRollGameEvent { Sender = "Dealer", Roll = 10, MaxRoll = 13, IsLocalPlayer = true };
+        exec.Execute(dealerDraw, context);
+
+        exec.Execute(new GameActionConfig { ActionType = "ResolveCasinoBlackjack", Parameters = new Dictionary<string, string> { { "Mode", "Settle" } } }, context);
+
+        var alice = context.LastRoundPayouts.First(p => p.PlayerName == "Alice");
+        var idleBob = context.LastRoundPayouts.First(p => p.PlayerName == "IdleBob");
+
+        Assert.Equal(20_000L, alice.StakeAmount);
+        Assert.Equal(40_000L, alice.TotalPayout);
+        Assert.Equal(10_000L, idleBob.TotalPayout); // Refunded, not 2x win
+        Assert.Equal("No Hand (Refund)", idleBob.OutcomeLabel);
     }
 
     [Fact]
