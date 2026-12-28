@@ -22,7 +22,6 @@ public class GameDashboardFeature : IFeatureModule {
         services.AddSingleton<GameStageEditorComponent>();
 
         services.AddSingleton<DashboardHeaderComponent>();
-        services.AddSingleton<DashboardFooterComponent>();
         services.AddSingleton<DashboardControlComponent>();
         services.AddSingleton<DashboardVariablesComponent>();
         services.AddSingleton<DashboardParticipantsComponent>();

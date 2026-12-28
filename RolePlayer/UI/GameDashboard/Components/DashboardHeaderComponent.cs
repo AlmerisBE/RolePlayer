@@ -8,9 +8,13 @@ using System;
 using System.Numerics;
 
 public class DashboardHeaderComponent {
-    private IGameDashboardPresenter presenter;
-    private ILocalizationService localization;
-    private ICasinoDashboardWindow casinoWindow;
+    private static readonly Vector4 ColorGreen = new(0.28f, 0.88f, 0.42f, 1.0f);
+    private static readonly Vector4 ColorGold = new(0.95f, 0.78f, 0.25f, 1.0f);
+    private static readonly Vector4 ColorMuted = new(0.68f, 0.68f, 0.68f, 1.0f);
+
+    private readonly IGameDashboardPresenter presenter;
+    private readonly ILocalizationService localization;
+    private readonly ICasinoDashboardWindow casinoWindow;
 
     public DashboardHeaderComponent(
         IGameDashboardPresenter presenter,
@@ -21,73 +25,89 @@ public class DashboardHeaderComponent {
         this.casinoWindow = casinoWindow;
     }
 
-    public void Draw() {
+    public void Draw(Action? onOpenConfig = null) {
         var isRunning = this.presenter.CurrentState != SessionState.Inactive;
-        ImGui.BeginDisabled(isRunning);
+        var isCasinoActive = this.presenter.IsCasinoActive;
 
+        // Left: Selected game + live stage/state + timer + compact config pill
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(this.localization.Translate("host_broadcast_channel"));
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(120f);
+        string gameName = this.presenter.SelectedGame?.Name ?? this.localization.Translate("host_select_game");
+        ImGui.TextColored(this.presenter.SelectedGame != null ? ColorGold : ColorMuted, gameName);
 
+        ImGui.SameLine();
+        string statusText = isRunning
+            ? this.presenter.CurrentStageName
+            : this.localization.Translate($"host_state_{this.presenter.CurrentState.ToString().ToLowerInvariant()}");
+        ImGui.TextColored(isRunning ? ColorGreen : ColorMuted, $"● {statusText}");
+
+        if (isRunning && this.presenter.RemainingTimers.Count > 0) {
+            var firstTimer = this.presenter.RemainingTimers[0];
+            ImGui.SameLine();
+            ImGui.TextColored(ColorGold, $"{Math.Floor(firstTimer.TotalMinutes):00}:{firstTimer.Seconds:00}");
+        }
+
+        ImGui.SameLine();
         string broadcastChannelKey = $"channel_{this.presenter.SelectedBroadcastChannel.ToString().ToLowerInvariant()}";
-        if (ImGui.BeginCombo("##BroadcastChannel", this.localization.Translate(broadcastChannelKey))) {
-            foreach (GameChatChannel channel in Enum.GetValues(typeof(GameChatChannel))) {
-                if (channel == GameChatChannel.Tell) continue;
-                string channelKey = $"channel_{channel.ToString().ToLowerInvariant()}";
-                if (ImGui.Selectable(this.localization.Translate(channelKey), this.presenter.SelectedBroadcastChannel == channel))
-                    this.presenter.SetBroadcastChannel(channel);
+        string channelsSummary = this.presenter.SelectedChannels.Count == 0
+            ? this.localization.Translate("host_no_channel")
+            : this.localization.Translate("host_channels_selected", this.presenter.SelectedChannels.Count);
+        string configPill = $"{this.localization.Translate(broadcastChannelKey)} · {channelsSummary} · {this.presenter.SelectedMessageLanguage.ToDisplayName()}";
+
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.22f, 0.22f, 0.25f, 0.70f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.30f, 0.30f, 0.35f, 0.90f));
+        if (ImGui.SmallButton($"{configPill}##HostQuickConfig")) {
+            onOpenConfig?.Invoke();
+        }
+        ImGui.PopStyleColor(2);
+        if (ImGui.IsItemHovered()) {
+            ImGui.SetTooltip(this.localization.Translate("host_quick_config_tooltip"));
+        }
+
+        // Right: Start/Stop Session + Casino Mode button
+        string sessionLabel = isRunning
+            ? this.localization.Translate("host_stop_session")
+            : this.localization.Translate("host_start_session");
+        string casinoLabel = this.localization.Translate("casino_mode_button");
+
+        float paddingX = ImGui.GetStyle().FramePadding.X * 2f;
+        float spacingX = ImGui.GetStyle().ItemSpacing.X;
+        float sessionBtnWidth = Math.Max(125f, ImGui.CalcTextSize(sessionLabel).X + paddingX + 4f);
+        float casinoBtnWidth = Math.Max(110f, ImGui.CalcTextSize(casinoLabel).X + paddingX + 4f);
+        float totalRightWidth = sessionBtnWidth + spacingX + casinoBtnWidth;
+
+        float rightStartX = ImGui.GetWindowContentRegionMax().X - totalRightWidth;
+        if (rightStartX > ImGui.GetCursorPosX() + spacingX) {
+            ImGui.SameLine(rightStartX);
+        }
+        else {
+            ImGui.SameLine();
+        }
+
+        if (!isRunning) {
+            bool startDisabled = this.presenter.SelectedGame == null || this.presenter.SelectedChannels.Count == 0 || isCasinoActive;
+            ImGui.BeginDisabled(startDisabled);
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.2f, 0.6f, 0.2f, 1.0f));
+            if (ImGui.Button(sessionLabel, new Vector2(sessionBtnWidth, 0))) {
+                this.presenter.StartSession();
             }
-            ImGui.EndCombo();
+            ImGui.PopStyleColor();
+            if (isCasinoActive && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+                ImGui.SetTooltip(this.localization.Translate("host_blocked_by_casino"));
+            }
+            ImGui.EndDisabled();
+        }
+        else {
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
+            if (ImGui.Button(sessionLabel, new Vector2(sessionBtnWidth, 0))) {
+                this.presenter.StopSession();
+            }
+            ImGui.PopStyleColor();
         }
 
         ImGui.SameLine();
-        ImGui.Spacing();
-        ImGui.SameLine();
-
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(this.localization.Translate("host_listening_channels"));
-        ImGui.SameLine();
-        string channelPreview = this.presenter.SelectedChannels.Count == 0 ? this.localization.Translate("host_no_channel") : this.localization.Translate("host_channels_selected", this.presenter.SelectedChannels.Count);
-        ImGui.SetNextItemWidth(150f);
-        if (ImGui.BeginCombo("##ListeningChannels", channelPreview)) {
-            foreach (GameChatChannel channel in Enum.GetValues(typeof(GameChatChannel))) {
-                string channelKey = $"channel_{channel.ToString().ToLowerInvariant()}";
-                bool isSelected = this.presenter.SelectedChannels.Contains(channel);
-                if (ImGui.Checkbox(this.localization.Translate(channelKey), ref isSelected))
-                    this.presenter.ToggleChannel(channel);
-            }
-            ImGui.EndCombo();
-        }
-
-        ImGui.EndDisabled();
-
-        ImGui.SameLine();
-        ImGui.Spacing();
-        ImGui.SameLine();
-
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled(this.localization.Translate("host_message_language"));
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(105f);
-        if (ImGui.BeginCombo("##MessageLanguage", this.presenter.SelectedMessageLanguage.ToDisplayName())) {
-            foreach (var lang in GameMessageLanguageExtensions.All) {
-                if (ImGui.Selectable(lang.ToDisplayName(), this.presenter.SelectedMessageLanguage == lang)) {
-                    this.presenter.SetMessageLanguage(lang);
-                }
-            }
-            ImGui.EndCombo();
-        }
-
-        // US-CAS-11: "Mode Casino" entry point button
-        float casinoBtnWidth = 125f;
-        float rightPos = ImGui.GetWindowContentRegionMax().X - casinoBtnWidth - 8f;
-        if (rightPos > ImGui.GetCursorPosX()) ImGui.SameLine(rightPos);
-        else ImGui.SameLine();
-
         ImGui.BeginDisabled(isRunning);
         ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.75f, 0.52f, 0.14f, 1.0f));
-        if (ImGui.Button(this.localization.Translate("casino_mode_button"), new Vector2(casinoBtnWidth, 0))) {
+        if (ImGui.Button(casinoLabel, new Vector2(casinoBtnWidth, 0))) {
             this.casinoWindow.OpenCasinoWindow();
         }
         ImGui.PopStyleColor();

@@ -4,6 +4,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using RolePlayer.Core.GameEngine.Models;
+using RolePlayer.UI.Common.Contracts;
 using RolePlayer.UI.GameDashboard.Components;
 using RolePlayer.UI.GameDashboard.Contracts;
 using RolePlayer.UI.Localization.Contracts;
@@ -14,21 +15,34 @@ using System.Linq;
 using System.Numerics;
 
 public class GameDashboardWindow : Window {
-    private IGameDashboardPresenter presenter;
-    private ILocalizationService localization;
+    private const string TabSession = "session";
+    private const string TabCashbox = "cashbox";
+    private const string TabConfig = "config";
+    private const string TabMessages = "messages";
 
-    private DashboardHeaderComponent headerComponent;
-    private DashboardFooterComponent footerComponent;
-    private DashboardControlComponent controlComponent;
-    private DashboardVariablesComponent variablesComponent;
-    private DashboardParticipantsComponent participantsComponent;
-    private DashboardMessagesComponent messagesComponent;
+    private static readonly Vector4 ColorGreen = new(0.28f, 0.88f, 0.42f, 1.0f);
+    private static readonly Vector4 ColorRed = new(0.95f, 0.35f, 0.35f, 1.0f);
+    private static readonly Vector4 ColorGold = new(0.95f, 0.78f, 0.25f, 1.0f);
+    private static readonly Vector4 ColorMuted = new(0.68f, 0.68f, 0.68f, 1.0f);
+
+    private readonly IGameDashboardPresenter presenter;
+    private readonly ILocalizationService localization;
+    private readonly ISidebarNavigationComponent sidebarNavigation;
+
+    private readonly DashboardHeaderComponent headerComponent;
+    private readonly DashboardControlComponent controlComponent;
+    private readonly DashboardVariablesComponent variablesComponent;
+    private readonly DashboardParticipantsComponent participantsComponent;
+    private readonly DashboardMessagesComponent messagesComponent;
+
+    private string selectedTab = TabConfig;
+    private SessionState lastObservedState = SessionState.Inactive;
 
     public GameDashboardWindow(
         IGameDashboardPresenter presenter,
         ILocalizationService localization,
+        ISidebarNavigationComponent sidebarNavigation,
         DashboardHeaderComponent headerComponent,
-        DashboardFooterComponent footerComponent,
         DashboardControlComponent controlComponent,
         DashboardVariablesComponent variablesComponent,
         DashboardParticipantsComponent participantsComponent,
@@ -37,105 +51,305 @@ public class GameDashboardWindow : Window {
 
         this.presenter = presenter;
         this.localization = localization;
+        this.sidebarNavigation = sidebarNavigation;
 
         this.headerComponent = headerComponent;
-        this.footerComponent = footerComponent;
         this.controlComponent = controlComponent;
         this.variablesComponent = variablesComponent;
         this.participantsComponent = participantsComponent;
         this.messagesComponent = messagesComponent;
 
         this.SizeConstraints = new WindowSizeConstraints {
-            MinimumSize = new Vector2(700, 500),
+            MinimumSize = new Vector2(760, 520),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
     }
 
     public override void Draw() {
-        var isRunning = this.presenter.CurrentState != SessionState.Inactive;
+        var currentState = this.presenter.CurrentState;
+        var isRunning = currentState != SessionState.Inactive;
 
-        // EN-TÊTE
-        this.headerComponent.Draw();
+        // Auto-switch to Session tab when a session starts
+        if (this.lastObservedState == SessionState.Inactive && isRunning) {
+            this.selectedTab = TabSession;
+        }
+        this.lastObservedState = currentState;
+
+        bool hasLedger = this.HasSessionLedger(out int unsettledLedgerCount);
+        if (this.selectedTab == TabCashbox && !hasLedger) {
+            this.selectedTab = isRunning ? TabSession : TabConfig;
+        }
+        if (this.selectedTab == TabMessages && this.presenter.SelectedGame == null) {
+            this.selectedTab = TabConfig;
+        }
+
+        // Compact 1-line top bar
+        this.headerComponent.Draw(() => this.selectedTab = TabConfig);
 
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
 
-        float footerHeight = ImGui.GetFrameHeight() + ImGui.GetStyle().WindowPadding.Y + ImGui.GetStyle().ItemSpacing.Y * 2;
+        if (ImGui.BeginTable("GameHostShellLayout", 2, ImGuiTableFlags.None)) {
+            ImGui.TableSetupColumn("Sidebar", ImGuiTableColumnFlags.WidthFixed, 162f);
+            ImGui.TableSetupColumn("Content", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableNextRow();
 
-        if (ImGui.BeginChild("MainDashboardContent", new Vector2(0, -footerHeight), false, ImGuiWindowFlags.NoScrollbar)) {
-            if (ImGui.BeginTable("GameHostLayout", 2, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.Resizable)) {
-                ImGui.TableSetupColumn("Configuration", ImGuiTableColumnFlags.WidthStretch, 0.40f);
-                ImGui.TableSetupColumn("Session", ImGuiTableColumnFlags.WidthStretch, 0.60f);
-                ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            this.DrawSidebar(isRunning, hasLedger, unsettledLedgerCount);
 
-                // COLONNE GAUCHE (Progression)
-                ImGui.TableNextColumn();
-                this.controlComponent.Draw();
+            ImGui.TableNextColumn();
+            this.DrawActiveTabContent(isRunning, hasLedger);
 
-                // COLONNE DROITE (Détails)
-                ImGui.TableNextColumn();
+            ImGui.EndTable();
+        }
+    }
 
-                if (ImGui.BeginChild("SessionDetailsChild", new Vector2(0, 0), false, ImGuiWindowFlags.None)) {
-                    if (this.presenter.SelectedGame != null) {
-                        ImGui.TextDisabled(this.localization.Translate("host_session_status"));
+    private void DrawSidebar(bool isRunning, bool hasLedger, int unsettledLedgerCount) {
+        string? sessionBadge = isRunning && this.presenter.Participants.Count > 0
+            ? this.presenter.Participants.Count.ToString(CultureInfo.InvariantCulture)
+            : null;
+
+        string? cashboxBadge = unsettledLedgerCount > 0
+            ? unsettledLedgerCount.ToString(CultureInfo.InvariantCulture)
+            : null;
+
+        bool configIncomplete = this.presenter.SelectedGame == null || this.presenter.SelectedChannels.Count == 0;
+        string? configBadge = configIncomplete ? "!" : null;
+
+        var items = new List<SidebarNavItem> {
+            new(TabSession, this.localization.Translate("host_nav_session"), FontAwesomeIcon.Play, sessionBadge, ColorGreen),
+            new(TabCashbox, this.localization.Translate("host_nav_cashbox"), FontAwesomeIcon.Coins, cashboxBadge, ColorGold, Visible: hasLedger),
+            new(TabConfig, this.localization.Translate("host_nav_config"), FontAwesomeIcon.Cog, configBadge, ColorRed),
+            new(TabMessages, this.localization.Translate("host_nav_messages"), FontAwesomeIcon.Comment, Visible: this.presenter.SelectedGame != null)
+        };
+
+        this.selectedTab = this.sidebarNavigation.Draw("GameHostSidebarNav", items, this.selectedTab, 156f);
+    }
+
+    private void DrawActiveTabContent(bool isRunning, bool hasLedger) {
+        switch (this.selectedTab) {
+            case TabCashbox when hasLedger:
+                this.DrawCashboxTab();
+                break;
+            case TabConfig:
+                this.DrawConfigurationTab(isRunning);
+                break;
+            case TabMessages:
+                this.DrawMessagesTab();
+                break;
+            default:
+                this.DrawSessionTab(isRunning);
+                break;
+        }
+    }
+
+    private void DrawSessionTab(bool isRunning) {
+        if (this.presenter.SelectedGame == null) {
+            ImGui.TextDisabled(this.localization.Translate("host_select_game"));
+            ImGui.Spacing();
+            if (ImGui.Button(this.localization.Translate("host_open_config_button"))) {
+                this.selectedTab = TabConfig;
+            }
+            return;
+        }
+
+        if (ImGui.BeginTable("GameHostSessionSplit", 2, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.Resizable)) {
+            ImGui.TableSetupColumn("Stages", ImGuiTableColumnFlags.WidthStretch, 0.38f);
+            ImGui.TableSetupColumn("LiveDetails", ImGuiTableColumnFlags.WidthStretch, 0.62f);
+            ImGui.TableNextRow();
+
+            ImGui.TableNextColumn();
+            this.controlComponent.Draw();
+
+            ImGui.TableNextColumn();
+            if (ImGui.BeginChild("SessionDetailsChild", new Vector2(0, 0), false, ImGuiWindowFlags.None)) {
+                ImGui.TextDisabled(this.localization.Translate("host_session_status"));
+                ImGui.Spacing();
+
+                if (isRunning) {
+                    ImGui.TextColored(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.presenter.CurrentStageName);
+
+                    string desc = this.presenter.CurrentStageDescription;
+                    if (!string.IsNullOrEmpty(desc)) {
                         ImGui.Spacing();
-
-                        if (isRunning) {
-                            ImGui.TextColored(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.presenter.CurrentStageName);
-
-                            string desc = this.presenter.CurrentStageDescription;
-                            if (!string.IsNullOrEmpty(desc)) {
-                                ImGui.Spacing();
-                                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.7f, 0.7f, 0.7f, 1.0f));
-                                ImGui.TextWrapped(desc);
-                                ImGui.PopStyleColor();
-                            }
-
-                            var timers = this.presenter.RemainingTimers;
-                            if (timers != null && timers.Count > 0) {
-                                ImGui.Spacing();
-                                foreach (var timer in timers) {
-                                    string formattedTime = $"{Math.Floor(timer.TotalMinutes):00}:{timer.Seconds:00}";
-                                    ImGui.TextColored(new Vector4(1f, 0.6f, 0f, 1f), this.localization.Translate("host_timer_display", formattedTime));
-                                }
-                            }
-                        }
-                        else {
-                            string stateString = this.localization.Translate($"host_state_{this.presenter.CurrentState.ToString().ToLowerInvariant()}");
-                            ImGui.TextColored(new Vector4(0.8f, 0.8f, 0.8f, 1.0f), stateString);
-                        }
-
-                        ImGui.Spacing();
-                        ImGui.Separator();
-                        ImGui.Spacing();
-
-                        this.variablesComponent.Draw();
-
-                        if (isRunning) {
-                            this.participantsComponent.Draw();
-                            this.DrawBetsAndPayoutsSection();
-                            ImGui.Spacing();
-                            ImGui.Separator();
-                            ImGui.Spacing();
-                        }
-
-                        this.messagesComponent.Draw();
+                        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.7f, 0.7f, 0.7f, 1.0f));
+                        ImGui.TextWrapped(desc);
+                        ImGui.PopStyleColor();
                     }
-                    else {
-                        ImGui.TextDisabled(this.localization.Translate("host_select_game"));
+
+                    var timers = this.presenter.RemainingTimers;
+                    if (timers != null && timers.Count > 0) {
+                        ImGui.Spacing();
+                        foreach (var timer in timers) {
+                            string formattedTime = $"{Math.Floor(timer.TotalMinutes):00}:{timer.Seconds:00}";
+                            ImGui.TextColored(new Vector4(1f, 0.6f, 0f, 1f), this.localization.Translate("host_timer_display", formattedTime));
+                        }
+                    }
+
+                    ImGui.Spacing();
+                    ImGui.Separator();
+                    ImGui.Spacing();
+
+                    this.participantsComponent.Draw();
+                    this.DrawBetsAndPayoutsSection();
+                }
+                else {
+                    string stateString = this.localization.Translate($"host_state_{this.presenter.CurrentState.ToString().ToLowerInvariant()}");
+                    ImGui.TextColored(new Vector4(0.8f, 0.8f, 0.8f, 1.0f), stateString);
+                    ImGui.Spacing();
+                    ImGui.TextDisabled(this.localization.Translate("host_session_inactive_hint"));
+                    ImGui.Spacing();
+                    if (ImGui.SmallButton(this.localization.Translate("host_open_config_button"))) {
+                        this.selectedTab = TabConfig;
                     }
                 }
-                ImGui.EndChild();
-                ImGui.EndTable();
+            }
+            ImGui.EndChild();
+
+            ImGui.EndTable();
+        }
+    }
+
+    private void DrawCashboxTab() {
+        if (ImGui.BeginChild("GameHostCashboxChild", new Vector2(0, 0), false)) {
+            this.DrawSessionLedgerSection(includeLeadingSeparator: false);
+        }
+        ImGui.EndChild();
+    }
+
+    private void DrawConfigurationTab(bool isRunning) {
+        if (ImGui.BeginChild("GameHostConfigChild", new Vector2(0, 0), false)) {
+            // Section 1: Game & Session registration
+            ImGui.TextColored(ColorGold, this.localization.Translate("host_config_section_game"));
+            ImGui.Spacing();
+
+            if (ImGui.BeginChild("GameHostConfigGameBox", new Vector2(0, 82f), true)) {
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(this.localization.Translate("host_game_selection"));
+                ImGui.SameLine(200f);
+
+                ImGui.BeginDisabled(isRunning);
+                var selectedGameName = this.presenter.SelectedGame?.Name ?? this.localization.Translate("host_select_game");
+                ImGui.SetNextItemWidth(240f);
+                if (ImGui.BeginCombo("##GameSelection", selectedGameName)) {
+                    foreach (var game in this.presenter.AvailableGames) {
+                        if (ImGui.Selectable(game.Name, this.presenter.SelectedGame?.Id == game.Id)) {
+                            this.presenter.SelectGame(game);
+                        }
+                    }
+                    ImGui.EndCombo();
+                }
+                ImGui.EndDisabled();
+
+                ImGui.Spacing();
+
+                bool allowJoin = this.presenter.AllowChatRegistration;
+                if (ImGui.Checkbox(this.localization.Translate("host_allow_registration"), ref allowJoin)) {
+                    this.presenter.AllowChatRegistration = allowJoin;
+                }
+            }
+            ImGui.EndChild();
+
+            ImGui.Spacing();
+
+            // Section 2: Channels & Language
+            ImGui.TextColored(ColorGold, this.localization.Translate("host_config_section_channels"));
+            ImGui.Spacing();
+
+            if (ImGui.BeginChild("GameHostConfigChannelsBox", new Vector2(0, 120f), true)) {
+                ImGui.BeginDisabled(isRunning);
+
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(this.localization.Translate("host_broadcast_channel"));
+                ImGui.SameLine(200f);
+                ImGui.SetNextItemWidth(200f);
+                string broadcastChannelKey = $"channel_{this.presenter.SelectedBroadcastChannel.ToString().ToLowerInvariant()}";
+                if (ImGui.BeginCombo("##BroadcastChannel", this.localization.Translate(broadcastChannelKey))) {
+                    foreach (GameChatChannel channel in Enum.GetValues(typeof(GameChatChannel))) {
+                        if (channel == GameChatChannel.Tell) continue;
+                        string channelKey = $"channel_{channel.ToString().ToLowerInvariant()}";
+                        if (ImGui.Selectable(this.localization.Translate(channelKey), this.presenter.SelectedBroadcastChannel == channel))
+                            this.presenter.SetBroadcastChannel(channel);
+                    }
+                    ImGui.EndCombo();
+                }
+
+                ImGui.Spacing();
+
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(this.localization.Translate("host_listening_channels"));
+                ImGui.SameLine(200f);
+                string channelPreview = this.presenter.SelectedChannels.Count == 0
+                    ? this.localization.Translate("host_no_channel")
+                    : this.localization.Translate("host_channels_selected", this.presenter.SelectedChannels.Count);
+                ImGui.SetNextItemWidth(200f);
+                if (ImGui.BeginCombo("##ListeningChannels", channelPreview)) {
+                    foreach (GameChatChannel channel in Enum.GetValues(typeof(GameChatChannel))) {
+                        string channelKey = $"channel_{channel.ToString().ToLowerInvariant()}";
+                        bool isSelected = this.presenter.SelectedChannels.Contains(channel);
+                        if (ImGui.Checkbox(this.localization.Translate(channelKey), ref isSelected))
+                            this.presenter.ToggleChannel(channel);
+                    }
+                    ImGui.EndCombo();
+                }
+
+                ImGui.EndDisabled();
+
+                ImGui.Spacing();
+
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(this.localization.Translate("host_message_language"));
+                ImGui.SameLine(200f);
+                ImGui.SetNextItemWidth(200f);
+                if (ImGui.BeginCombo("##MessageLanguage", this.presenter.SelectedMessageLanguage.ToDisplayName())) {
+                    foreach (var lang in GameMessageLanguageExtensions.All) {
+                        if (ImGui.Selectable(lang.ToDisplayName(), this.presenter.SelectedMessageLanguage == lang)) {
+                            this.presenter.SetMessageLanguage(lang);
+                        }
+                    }
+                    ImGui.EndCombo();
+                }
+            }
+            ImGui.EndChild();
+
+            // Section 3: Game Variables
+            if (this.presenter.SelectedGame != null && this.presenter.SelectedGame.ExposedVariables.Count > 0) {
+                ImGui.Spacing();
+                this.variablesComponent.Draw();
             }
         }
         ImGui.EndChild();
+    }
 
-        ImGui.Separator();
-        ImGui.Spacing();
+    private void DrawMessagesTab() {
+        if (ImGui.BeginChild("GameHostMessagesChild", new Vector2(0, 0), false)) {
+            this.messagesComponent.Draw(useCollapsingHeader: false);
+        }
+        ImGui.EndChild();
+    }
 
-        this.footerComponent.Draw();
+    private bool HasSessionLedger(out int unsettledCount) {
+        unsettledCount = 0;
+        var vars = this.presenter.ActiveVariables;
+        bool isSlotsLedger = vars.ContainsKey("__slots_player_ledger") ||
+                             vars.ContainsKey("slots_session_house_bank") ||
+                             vars.ContainsKey("slots_house_bank");
+        bool isDerbyLedger = !isSlotsLedger && (
+                             vars.ContainsKey("__derby_player_ledger") ||
+                             vars.ContainsKey("derby_session_house_bank") ||
+                             vars.ContainsKey("derby_house_bank"));
+
+        if (!isSlotsLedger && !isDerbyLedger) return false;
+
+        string ledgerKey = isSlotsLedger ? "__slots_player_ledger" : "__derby_player_ledger";
+        if (vars.TryGetValue(ledgerKey, out var ledgerObj) && ledgerObj is Dictionary<string, long> ledger) {
+            foreach (var kvp in ledger) {
+                if (kvp.Value != 0) unsettledCount++;
+            }
+        }
+
+        return true;
     }
 
     private void DrawBetsAndPayoutsSection() {
@@ -221,11 +435,9 @@ public class GameDashboardWindow : Window {
                 ImGui.EndTable();
             }
         }
-
-        this.DrawSessionLedgerSection();
     }
 
-    private void DrawSessionLedgerSection() {
+    private void DrawSessionLedgerSection(bool includeLeadingSeparator = true) {
         var vars = this.presenter.ActiveVariables;
         bool isSlotsLedger = vars.ContainsKey("__slots_player_ledger") ||
                              vars.ContainsKey("slots_session_house_bank") ||
@@ -248,9 +460,11 @@ public class GameDashboardWindow : Window {
         long totalBank = ReadVarLong(vars, totalBankKey);
         long jackpot = ReadVarLong(vars, jackpotKey);
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
+        if (includeLeadingSeparator) {
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+        }
 
         ImGui.TextUnformatted(this.localization.Translate("host_ledger_header"));
         ImGui.TextColored(
@@ -349,6 +563,7 @@ public class GameDashboardWindow : Window {
 
     public void OpenForGame() {
         this.IsOpen = true;
+        this.selectedTab = this.presenter.CurrentState != SessionState.Inactive ? TabSession : TabConfig;
         ImGui.SetWindowFocus();
     }
 }

@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard.Components;
+namespace RolePlayer.UI.GameDashboard.Components;
 
 using Dalamud.Bindings.ImGui;
 using RolePlayer.Core.GameEngine.Models;
@@ -15,11 +15,19 @@ public class DashboardMessagesComponent {
         this.localization = localization;
     }
 
-    public void Draw() {
+    public void Draw(bool useCollapsingHeader = true) {
         if (this.presenter.SelectedGame == null) return;
         var game = this.presenter.SelectedGame;
 
-        if (ImGui.CollapsingHeader(this.localization.Translate("host_messages_title"))) {
+        bool shouldDraw = useCollapsingHeader
+            ? ImGui.CollapsingHeader(this.localization.Translate("host_messages_title"))
+            : true;
+
+        if (!useCollapsingHeader) {
+            ImGui.TextUnformatted(this.localization.Translate("host_messages_title"));
+        }
+
+        if (shouldDraw) {
             bool messagesChanged = false;
 
             ImGui.Spacing();
