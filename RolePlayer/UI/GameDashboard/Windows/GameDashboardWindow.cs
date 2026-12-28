@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.UI.GameDashboard.Windows;
+namespace RolePlayer.UI.GameDashboard.Windows;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -146,7 +146,7 @@ public class GameDashboardWindow : Window {
 
     private void DrawSessionTab(bool isRunning) {
         if (this.presenter.SelectedGame == null) {
-            ImGui.TextDisabled(this.localization.Translate("host_select_game"));
+            DrawWrappedText(ColorMuted, this.localization.Translate("host_select_game"));
             ImGui.Spacing();
             if (ImGui.Button(this.localization.Translate("host_open_config_button"))) {
                 this.selectedTab = TabConfig;
@@ -168,14 +168,12 @@ public class GameDashboardWindow : Window {
                 ImGui.Spacing();
 
                 if (isRunning) {
-                    ImGui.TextColored(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.presenter.CurrentStageName);
+                    DrawWrappedText(new Vector4(0.2f, 0.8f, 0.2f, 1.0f), this.presenter.CurrentStageName);
 
                     string desc = this.presenter.CurrentStageDescription;
                     if (!string.IsNullOrEmpty(desc)) {
                         ImGui.Spacing();
-                        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.7f, 0.7f, 0.7f, 1.0f));
-                        ImGui.TextWrapped(desc);
-                        ImGui.PopStyleColor();
+                        DrawWrappedText(new Vector4(0.7f, 0.7f, 0.7f, 1.0f), desc);
                     }
 
                     var timers = this.presenter.RemainingTimers;
@@ -198,7 +196,7 @@ public class GameDashboardWindow : Window {
                     string stateString = this.localization.Translate($"host_state_{this.presenter.CurrentState.ToString().ToLowerInvariant()}");
                     ImGui.TextColored(new Vector4(0.8f, 0.8f, 0.8f, 1.0f), stateString);
                     ImGui.Spacing();
-                    ImGui.TextDisabled(this.localization.Translate("host_session_inactive_hint"));
+                    DrawWrappedText(ColorMuted, this.localization.Translate("host_session_inactive_hint"));
                     ImGui.Spacing();
                     if (ImGui.SmallButton(this.localization.Translate("host_open_config_button"))) {
                         this.selectedTab = TabConfig;
@@ -231,7 +229,7 @@ public class GameDashboardWindow : Window {
 
                 ImGui.BeginDisabled(isRunning);
                 var selectedGameName = this.presenter.SelectedGame?.Name ?? this.localization.Translate("host_select_game");
-                ImGui.SetNextItemWidth(240f);
+                ImGui.SetNextItemWidth(Math.Min(240f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
                 if (ImGui.BeginCombo("##GameSelection", selectedGameName)) {
                     foreach (var game in this.presenter.AvailableGames) {
                         if (ImGui.Selectable(game.Name, this.presenter.SelectedGame?.Id == game.Id)) {
@@ -263,7 +261,7 @@ public class GameDashboardWindow : Window {
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(this.localization.Translate("host_broadcast_channel"));
                 ImGui.SameLine(200f);
-                ImGui.SetNextItemWidth(200f);
+                ImGui.SetNextItemWidth(Math.Min(200f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
                 string broadcastChannelKey = $"channel_{this.presenter.SelectedBroadcastChannel.ToString().ToLowerInvariant()}";
                 if (ImGui.BeginCombo("##BroadcastChannel", this.localization.Translate(broadcastChannelKey))) {
                     foreach (GameChatChannel channel in Enum.GetValues(typeof(GameChatChannel))) {
@@ -283,7 +281,7 @@ public class GameDashboardWindow : Window {
                 string channelPreview = this.presenter.SelectedChannels.Count == 0
                     ? this.localization.Translate("host_no_channel")
                     : this.localization.Translate("host_channels_selected", this.presenter.SelectedChannels.Count);
-                ImGui.SetNextItemWidth(200f);
+                ImGui.SetNextItemWidth(Math.Min(200f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
                 if (ImGui.BeginCombo("##ListeningChannels", channelPreview)) {
                     foreach (GameChatChannel channel in Enum.GetValues(typeof(GameChatChannel))) {
                         string channelKey = $"channel_{channel.ToString().ToLowerInvariant()}";
@@ -301,7 +299,7 @@ public class GameDashboardWindow : Window {
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(this.localization.Translate("host_message_language"));
                 ImGui.SameLine(200f);
-                ImGui.SetNextItemWidth(200f);
+                ImGui.SetNextItemWidth(Math.Min(200f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
                 if (ImGui.BeginCombo("##MessageLanguage", this.presenter.SelectedMessageLanguage.ToDisplayName())) {
                     foreach (var lang in GameMessageLanguageExtensions.All) {
                         if (ImGui.Selectable(lang.ToDisplayName(), this.presenter.SelectedMessageLanguage == lang)) {
@@ -467,7 +465,7 @@ public class GameDashboardWindow : Window {
         }
 
         ImGui.TextUnformatted(this.localization.Translate("host_ledger_header"));
-        ImGui.TextColored(
+        DrawWrappedText(
             new Vector4(0.95f, 0.80f, 0.35f, 1.0f),
             this.localization.Translate(
                 "host_ledger_bank_summary",
@@ -477,7 +475,7 @@ public class GameDashboardWindow : Window {
         ImGui.Spacing();
 
         if (ledger == null || ledger.Count == 0) {
-            ImGui.TextDisabled(this.localization.Translate("host_ledger_empty"));
+            DrawWrappedText(ColorMuted, this.localization.Translate("host_ledger_empty"));
             return;
         }
 
@@ -544,6 +542,12 @@ public class GameDashboardWindow : Window {
             ledger.Clear();
             this.presenter.SetVariable(sessionBankKey, 0L);
         }
+    }
+
+    private static void DrawWrappedText(Vector4 color, string text) {
+        ImGui.PushStyleColor(ImGuiCol.Text, color);
+        ImGui.TextWrapped(text);
+        ImGui.PopStyleColor();
     }
 
     private static string FormatSignedLong(long value) {

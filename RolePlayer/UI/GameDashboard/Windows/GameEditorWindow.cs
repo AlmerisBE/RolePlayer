@@ -171,12 +171,10 @@ public class GameEditorWindow : Window, IGameEditorWindow {
         float saveWidth = Math.Max(140f, ImGui.CalcTextSize(saveLabel).X + padX + 4f);
         float totalRightWidth = cancelWidth + spacingX + saveWidth;
 
+        float lastItemEndX = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X;
         float rightStartX = ImGui.GetWindowContentRegionMax().X - totalRightWidth;
-        if (rightStartX > ImGui.GetCursorPosX() + spacingX) {
+        if (rightStartX >= lastItemEndX + spacingX) {
             ImGui.SameLine(rightStartX);
-        }
-        else {
-            ImGui.SameLine();
         }
 
         if (ImGui.Button(cancelLabel, new Vector2(cancelWidth, 0))) {
@@ -263,7 +261,7 @@ public class GameEditorWindow : Window, IGameEditorWindow {
         }
 
         string defaultAlias = game.DefaultAlias;
-        ImGui.SetNextItemWidth(240f);
+        ImGui.SetNextItemWidth(Math.Min(240f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
         if (ImGui.InputTextWithHint("##GameDefaultAlias", this.localization.Translate("games_editor_default_alias"), ref defaultAlias, 24)) {
             game.DefaultAlias = defaultAlias.Trim().ToLowerInvariant();
             changed = true;
@@ -288,11 +286,15 @@ public class GameEditorWindow : Window, IGameEditorWindow {
 
         // Player !help text (fallback + localized per language)
         ImGui.TextColored(ColorGold, this.localization.Translate("games_editor_help_section"));
-        ImGui.TextDisabled(this.localization.Translate("games_editor_help_desc"));
+        ImGui.PushStyleColor(ImGuiCol.Text, ColorMuted);
+        ImGui.TextWrapped(this.localization.Translate("games_editor_help_desc"));
+        ImGui.PopStyleColor();
         ImGui.Spacing();
 
         string fallbackHelp = game.HelpText;
-        ImGui.TextDisabled(this.localization.Translate("games_editor_help_fallback"));
+        ImGui.PushStyleColor(ImGuiCol.Text, ColorMuted);
+        ImGui.TextWrapped(this.localization.Translate("games_editor_help_fallback"));
+        ImGui.PopStyleColor();
         ImGui.SetNextItemWidth(-1f);
         if (ImGui.InputTextMultiline("##GameHelpFallback", ref fallbackHelp, 1024, new Vector2(-1, ImGui.GetTextLineHeight() * 3))) {
             game.HelpText = fallbackHelp;

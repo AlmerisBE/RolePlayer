@@ -68,11 +68,14 @@ public class GamesListComponent {
         float syncBtnWidth = syncIconWidth + innerSpacingX + ImGui.CalcTextSize(syncText).X + framePaddingX;
         float createBtnWidth = createIconWidth + innerSpacingX + ImGui.CalcTextSize(createText).X + framePaddingX;
 
-        float totalWidth = syncBtnWidth + createBtnWidth + ImGui.GetStyle().ItemSpacing.X;
+        float spacingX = ImGui.GetStyle().ItemSpacing.X;
+        float totalWidth = syncBtnWidth + createBtnWidth + spacingX;
 
-        ImGui.SameLine();
+        float lastItemEndX = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X;
         float rightX = ImGui.GetWindowContentRegionMax().X - totalWidth;
-        if (rightX > ImGui.GetCursorPosX()) ImGui.SetCursorPosX(rightX);
+        if (rightX >= lastItemEndX + spacingX) {
+            ImGui.SameLine(rightX);
+        }
 
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Sync, syncText)) {
             this.libraryService.RestoreDefaultGames();
@@ -93,9 +96,11 @@ public class GamesListComponent {
         var games = this.libraryService.GetAvailableGames().ToList();
         if (games.Count == 0) return;
 
-        if (ImGui.BeginTable("GamesListTable", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit)) {
+        var tableFlags = ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.ScrollY;
+        if (ImGui.BeginTable("GamesListTable", 3, tableFlags, new Vector2(0, 0))) {
+            ImGui.TableSetupScrollFreeze(0, 1);
             ImGui.TableSetupColumn(this.localization.Translate("config_common_name"), ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn(this.localization.Translate("config_common_author"), ImGuiTableColumnFlags.WidthFixed, 120f);
+            ImGui.TableSetupColumn(this.localization.Translate("config_common_author"), ImGuiTableColumnFlags.WidthFixed, 90f);
             ImGui.TableSetupColumn(this.localization.Translate("config_common_actions"), ImGuiTableColumnFlags.WidthFixed, 110f);
             ImGui.TableHeadersRow();
 
@@ -105,7 +110,13 @@ public class GamesListComponent {
 
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
-                ImGui.Text(game.Name);
+                ImGui.TextUnformatted(game.Name);
+                if (ImGui.IsItemHovered()) {
+                    string tip = string.IsNullOrWhiteSpace(game.Description)
+                        ? game.Name
+                        : $"{game.Name}\n{game.Description}";
+                    ImGui.SetTooltip(tip);
+                }
 
                 if (ImGui.BeginPopupContextItem($"GameContextMenu_{game.Id}")) {
                     if (ImGui.MenuItem(this.localization.Translate("games_ctx_edit"))) this.editorWindow.OpenForEditing(game);

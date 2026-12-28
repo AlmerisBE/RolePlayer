@@ -151,12 +151,10 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
         float openCloseBtnWidth = ImGui.CalcTextSize(openCloseLabel).X + paddingX + 4f;
         float totalRightWidth = iconBtnWidth + spacingX + iconBtnWidth + spacingX + addBtnWidth + spacingX + openCloseBtnWidth;
 
+        float lastItemEndX = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X;
         float rightStartX = ImGui.GetWindowContentRegionMax().X - totalRightWidth;
-        if (rightStartX > ImGui.GetCursorPosX() + spacingX) {
+        if (rightStartX >= lastItemEndX + spacingX) {
             ImGui.SameLine(rightStartX);
-        }
-        else {
-            ImGui.SameLine();
         }
 
         // Pin Cashbox toggle button
@@ -314,25 +312,33 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
 
     private void DrawCashboxTab() {
         var summary = this.presenter.BankSummary;
+        float maxX = ImGui.GetWindowContentRegionMax().X;
+        float spacingX = ImGui.GetStyle().ItemSpacing.X;
 
         ImGui.TextUnformatted(this.localization.Translate("casino_bank_banner_title"));
-        ImGui.SameLine();
-        ImGui.TextDisabled("|");
-        ImGui.SameLine();
-        var netColor = summary.TotalNet >= 0 ? ColorGreen : ColorRed;
-        ImGui.TextColored(netColor, this.localization.Translate("casino_bank_net", FormatSignedLong(summary.TotalNet)));
-        ImGui.SameLine();
-        ImGui.TextDisabled("|");
-        ImGui.SameLine();
-        ImGui.TextColored(ColorMuted, this.localization.Translate("casino_bank_settled", FormatSignedLong(summary.SettledNet)));
-        ImGui.SameLine();
-        ImGui.TextDisabled("|");
-        ImGui.SameLine();
-        ImGui.TextColored(ColorGold, this.localization.Translate("casino_bank_to_collect", FormatLong(summary.ToCollectFromPlayers)));
-        ImGui.SameLine();
-        ImGui.TextDisabled("|");
-        ImGui.SameLine();
-        ImGui.TextColored(ColorBlue, this.localization.Translate("casino_bank_to_pay", FormatLong(summary.ToPayToPlayers)));
+
+        string netText = this.localization.Translate("casino_bank_net", FormatSignedLong(summary.TotalNet));
+        string settledText = this.localization.Translate("casino_bank_settled", FormatSignedLong(summary.SettledNet));
+        string collectText = this.localization.Translate("casino_bank_to_collect", FormatLong(summary.ToCollectFromPlayers));
+        string payText = this.localization.Translate("casino_bank_to_pay", FormatLong(summary.ToPayToPlayers));
+
+        var kpis = new (Vector4 Color, string Text)[] {
+            (summary.TotalNet >= 0 ? ColorGreen : ColorRed, netText),
+            (ColorMuted, settledText),
+            (ColorGold, collectText),
+            (ColorBlue, payText)
+        };
+
+        for (int i = 0; i < kpis.Length; i++) {
+            float lastEndX = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X;
+            float itemWidth = ImGui.CalcTextSize($"| {kpis[i].Text}").X + spacingX * 2f;
+            if (lastEndX + itemWidth <= maxX) {
+                ImGui.SameLine();
+                ImGui.TextDisabled("|");
+                ImGui.SameLine();
+            }
+            ImGui.TextColored(kpis[i].Color, kpis[i].Text);
+        }
 
         ImGui.Spacing();
         ImGui.Separator();
@@ -351,7 +357,7 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(this.localization.Translate("casino_public_channel"));
                 ImGui.SameLine(220f);
-                ImGui.SetNextItemWidth(200f);
+                ImGui.SetNextItemWidth(Math.Min(200f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
                 string pubKey = $"channel_{this.presenter.PublicBroadcastChannel.ToString().ToLowerInvariant()}";
                 if (ImGui.BeginCombo("##CasinoPublicChannel", this.localization.Translate(pubKey))) {
                     foreach (GameChatChannel ch in Enum.GetValues(typeof(GameChatChannel))) {
@@ -368,7 +374,7 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(this.localization.Translate("host_listening_channels"));
                 ImGui.SameLine(220f);
-                ImGui.SetNextItemWidth(200f);
+                ImGui.SetNextItemWidth(Math.Min(200f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
                 string listenPreview = this.presenter.ListeningChannels.Count == 0
                     ? this.localization.Translate("host_no_channel")
                     : this.localization.Translate("host_channels_selected", this.presenter.ListeningChannels.Count);
@@ -387,7 +393,7 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(this.localization.Translate("host_message_language"));
                 ImGui.SameLine(220f);
-                ImGui.SetNextItemWidth(200f);
+                ImGui.SetNextItemWidth(Math.Min(200f, Math.Max(120f, ImGui.GetContentRegionAvail().X)));
                 if (ImGui.BeginCombo("##CasinoMessageLanguage", this.presenter.MessageLanguage.ToDisplayName())) {
                     foreach (var lang in GameMessageLanguageExtensions.All) {
                         if (ImGui.Selectable(lang.ToDisplayName(), this.presenter.MessageLanguage == lang)) {
@@ -430,7 +436,7 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
             ImGui.TextColored(ColorGold, this.localization.Translate("casino_config_section_ads"));
             ImGui.Spacing();
 
-            if (ImGui.BeginChild("CasinoConfigAdsBox", new Vector2(0, 165f), true)) {
+            if (ImGui.BeginChild("CasinoConfigAdsBox", new Vector2(0, 175f), true)) {
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(this.localization.Translate("casino_ad_label"));
                 ImGui.SameLine(120f);
@@ -485,7 +491,9 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
 
                 ImGui.TextDisabled(this.localization.Translate("casino_ad_preview_label"));
                 if (string.IsNullOrWhiteSpace(preview)) {
-                    ImGui.TextDisabled(this.localization.Translate("casino_ad_disabled_tooltip"));
+                    ImGui.PushStyleColor(ImGuiCol.Text, ColorMuted);
+                    ImGui.TextWrapped(this.localization.Translate("casino_ad_disabled_tooltip"));
+                    ImGui.PopStyleColor();
                 }
                 else {
                     ImGui.TextWrapped(preview);

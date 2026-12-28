@@ -75,12 +75,10 @@ public class DashboardHeaderComponent {
         float casinoBtnWidth = Math.Max(110f, ImGui.CalcTextSize(casinoLabel).X + paddingX + 4f);
         float totalRightWidth = sessionBtnWidth + spacingX + casinoBtnWidth;
 
+        float lastItemEndX = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X;
         float rightStartX = ImGui.GetWindowContentRegionMax().X - totalRightWidth;
-        if (rightStartX > ImGui.GetCursorPosX() + spacingX) {
+        if (rightStartX >= lastItemEndX + spacingX) {
             ImGui.SameLine(rightStartX);
-        }
-        else {
-            ImGui.SameLine();
         }
 
         if (!isRunning) {
