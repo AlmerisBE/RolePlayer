@@ -45,7 +45,8 @@ public class CasinoEventRouter {
                 cmd.Equals("!join", StringComparison.OrdinalIgnoreCase) ||
                 cmd.Equals("!leave", StringComparison.OrdinalIgnoreCase) ||
                 cmd.Equals("!balance", StringComparison.OrdinalIgnoreCase) ||
-                cmd.Equals("!cashout", StringComparison.OrdinalIgnoreCase)) {
+                cmd.Equals("!cashout", StringComparison.OrdinalIgnoreCase) ||
+                cmd.Equals("!help", StringComparison.OrdinalIgnoreCase)) {
 
                 return new CasinoRouteDecision {
                     Kind = CasinoRouteOutcomeKind.GlobalCommand,
@@ -132,40 +133,44 @@ public class CasinoEventRouter {
         return new CasinoRouteDecision();
     }
 
-    public static string BuildExampleCommand(CasinoTableInstance table) {
+    public static string BuildExampleCommand(CasinoTableInstance table, GameMessageLanguage language = GameMessageLanguage.English) {
         string alias = table.Alias;
         string gameName = table.Game.Name;
         if (gameName.Contains("Roulette", StringComparison.OrdinalIgnoreCase))
-            return $"!join {alias} ou !{alias} bet <montant> <rouge|noir|0-36>";
+            return GameMessageCatalog.Format(language, "casino_ex_roulette", alias);
         if (gameName.Contains("Derby", StringComparison.OrdinalIgnoreCase))
-            return $"!join {alias} ou !{alias} bet <montant> <1-4>";
+            return GameMessageCatalog.Format(language, "casino_ex_derby", alias);
         if (gameName.Contains("Slot", StringComparison.OrdinalIgnoreCase))
-            return $"!join {alias} puis /poke ou !{alias} bet <montant>";
-        return $"!join {alias} ou !{alias} bet <montant>";
+            return GameMessageCatalog.Format(language, "casino_ex_slots", alias);
+        if (gameName.Contains("Dart", StringComparison.OrdinalIgnoreCase))
+            return GameMessageCatalog.Format(language, "casino_ex_darts", alias);
+        return GameMessageCatalog.Format(language, "casino_ex_default", alias);
     }
 
-    public static string BuildTablesListMessage(IReadOnlyList<CasinoTableInstance> tables) {
+    public static string BuildTablesListMessage(IReadOnlyList<CasinoTableInstance> tables, GameMessageLanguage language = GameMessageLanguage.English) {
         var active = tables.Where(t => t.Engine != null && t.Engine.IsRunning).ToList();
         if (active.Count == 0) {
-            return "[Casino] Aucune table n'est actuellement ouverte.";
+            return GameMessageCatalog.Format(language, "casino_no_tables_open");
         }
 
         var lines = new List<string>(active.Count + 1) {
-            $"[Casino] Tables ouvertes ({active.Count}) :"
+            GameMessageCatalog.Format(language, "casino_tables_header", active.Count)
         };
 
         foreach (var table in active) {
             string stateLabel = table.IsPaused
-                ? "En pause"
-                : (string.IsNullOrWhiteSpace(table.Engine!.CurrentStageName) ? "En cours" : table.Engine!.CurrentStageName);
-            string example = BuildExampleCommand(table);
+                ? GameMessageCatalog.Format(language, "casino_table_paused")
+                : (string.IsNullOrWhiteSpace(table.Engine!.CurrentStageName)
+                    ? GameMessageCatalog.Format(language, "casino_table_running")
+                    : table.Engine!.CurrentStageName);
+            string example = BuildExampleCommand(table, language);
             lines.Add($"• {table.Game.Name} (!{table.Alias}) [{stateLabel}] — {example}");
         }
 
         return string.Join("\n", lines);
     }
 
-    public static string BuildAmbiguityHelpMessage(GameEvent gameEvent, IReadOnlyList<CasinoTableInstance> candidates) {
+    public static string BuildAmbiguityHelpMessage(GameEvent gameEvent, IReadOnlyList<CasinoTableInstance> candidates, GameMessageLanguage language = GameMessageLanguage.English) {
         var examples = new List<string>(candidates.Count);
         for (int i = 0; i < candidates.Count; i++) {
             var table = candidates[i];
@@ -178,7 +183,7 @@ public class CasinoEventRouter {
             }
         }
 
-        return $"[Casino] Plusieurs tables acceptent cette action. Asseyez-vous avec !join <alias> ou précisez la table : {string.Join(" | ", examples)}";
+        return GameMessageCatalog.Format(language, "casino_ambiguity_help", string.Join(" | ", examples));
     }
 
     private static CasinoTableInstance? FindTableByAlias(List<CasinoTableInstance> tables, string alias) {

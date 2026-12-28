@@ -22,6 +22,12 @@ public interface ICasinoDashboardPresenter : IDisposable {
     bool PreferPrivateTells { get; set; }
     bool FallbackToPublicOnTellFailure { get; set; }
     bool SendTellOnSettlement { get; set; }
+    GameMessageLanguage MessageLanguage { get; set; }
+
+    string AdvertisementIntro { get; set; }
+    GameChatChannel AdvertisementChannel { get; set; }
+    string AdvertisementPreview { get; }
+    bool HasActiveTables { get; }
 
     IReadOnlyList<GameDefinition> AvailableGames { get; }
     IReadOnlyList<EnrichedEmote> EmotesCache { get; }
@@ -70,4 +76,5 @@ public interface ICasinoDashboardPresenter : IDisposable {
     void SettlePlayer(string playerName);
     void DismissError();
     void DismissTellWarnings();
+    bool BroadcastAdvertisement();
 }

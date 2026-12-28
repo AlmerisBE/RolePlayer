@@ -29,6 +29,7 @@ public partial class CasinoSessionService : ICasinoSessionService {
     private readonly Dictionary<Guid, Action<string>> errorHandlers = new();
 
     private bool preferPrivateTells = true;
+    private GameMessageLanguage messageLanguage = GameMessageLanguage.English;
 
     public bool IsOpen { get; private set; }
     public GameChatChannel PublicBroadcastChannel { get; set; } = GameChatChannel.Say;
@@ -47,6 +48,20 @@ public partial class CasinoSessionService : ICasinoSessionService {
         get => this.chatBroadcaster.FallbackToPublicOnTellFailure;
         set {
             this.chatBroadcaster.FallbackToPublicOnTellFailure = value;
+            this.StateChanged?.Invoke();
+        }
+    }
+
+    public GameMessageLanguage MessageLanguage {
+        get => this.messageLanguage;
+        set {
+            if (this.messageLanguage == value) return;
+            this.messageLanguage = value;
+            for (int i = 0; i < this.tables.Count; i++) {
+                if (this.tables[i].Engine != null) {
+                    this.tables[i].Engine!.MessageLanguage = value;
+                }
+            }
             this.StateChanged?.Invoke();
         }
     }
@@ -222,7 +237,8 @@ public partial class CasinoSessionService : ICasinoSessionService {
         var config = new GameSessionConfig {
             Game = table.Game,
             BroadcastChannel = this.PublicBroadcastChannel,
-            ListeningChannels = new HashSet<GameChatChannel>(this.ListeningChannels)
+            ListeningChannels = new HashSet<GameChatChannel>(this.ListeningChannels),
+            MessageLanguage = this.messageLanguage
         };
 
         Action<GameBroadcastRequest> onBroadcast = req => this.OnTableBroadcastRequested(table, req);
@@ -360,6 +376,82 @@ public partial class CasinoSessionService : ICasinoSessionService {
         this.StateChanged?.Invoke();
     }
 
+    public string BuildAdvertisementMessage(string? customIntro = null) {
+        const int MaxLength = 480;
+        var active = this.tables
+            .Where(t => t.Engine != null && t.Engine.IsRunning && !t.IsPaused)
+            .ToList();
+
+        if (active.Count == 0) return string.Empty;
+
+        string intro = !string.IsNullOrWhiteSpace(customIntro)
+            ? customIntro.Trim()
+            : GameMessageCatalog.Format(this.messageLanguage, "casino_ad_default_intro");
+
+        string footer = GameMessageCatalog.Format(this.messageLanguage, "casino_ad_footer");
+
+        // Try detailed format first (includes jackpot / buy-in / min bet highlights)
+        var detailedEntries = active.Select(t => FormatAdvertisementTableEntry(t, includeHighlight: true)).ToList();
+        string detailed = $"{intro} {string.Join(" | ", detailedEntries)} — {footer}";
+        if (detailed.Length <= MaxLength) return detailed;
+
+        // Fall back to compact format without highlights
+        var compactEntries = active.Select(t => FormatAdvertisementTableEntry(t, includeHighlight: false)).ToList();
+        string compact = $"{intro} {string.Join(" | ", compactEntries)} — {footer}";
+        if (compact.Length <= MaxLength) return compact;
+
+        // Hard safety truncation for FFXIV chat limit
+        return compact.Substring(0, MaxLength - 3) + "...";
+    }
+
+    public bool BroadcastAdvertisement(string? customIntro = null, GameChatChannel channel = GameChatChannel.Shout) {
+        if (!this.IsOpen) {
+            this.ErrorReported?.Invoke("casino_ad_error_closed");
+            return false;
+        }
+
+        string msg = this.BuildAdvertisementMessage(customIntro);
+        if (string.IsNullOrWhiteSpace(msg)) {
+            this.ErrorReported?.Invoke("casino_ad_error_no_active_tables");
+            return false;
+        }
+
+        var targetChannel = channel == GameChatChannel.Tell ? GameChatChannel.Shout : channel;
+        this.chatBroadcaster.Broadcast(msg, targetChannel);
+        return true;
+    }
+
+    private static string FormatAdvertisementTableEntry(CasinoTableInstance table, bool includeHighlight) {
+        string baseEntry = $"{table.Game.Name} (!join {table.Alias})";
+        if (!includeHighlight || table.Engine == null) return baseEntry;
+
+        var vars = table.Engine.Variables;
+        if (vars.TryGetValue("derby_jackpot", out var jpObj) && TryReadPositiveLong(jpObj, out long jp)) {
+            return $"{baseEntry} [Jackpot {FormatCompactGil(jp)}]";
+        }
+        if (vars.TryGetValue("entry_fee", out var feeObj) && TryReadPositiveLong(feeObj, out long fee)) {
+            return $"{baseEntry} [Buy-in {FormatCompactGil(fee)}]";
+        }
+        if (vars.TryGetValue("min_bet", out var minObj) && TryReadPositiveLong(minObj, out long minBet)) {
+            return $"{baseEntry} [Min {FormatCompactGil(minBet)}]";
+        }
+        return baseEntry;
+    }
+
+    private static bool TryReadPositiveLong(object? raw, out long value) {
+        value = 0L;
+        if (raw == null) return false;
+        if (raw is long l) { value = l; return l > 0; }
+        if (raw is int i) { value = i; return i > 0; }
+        return long.TryParse(raw.ToString(), out value) && value > 0;
+    }
+
+    private static string FormatCompactGil(long amount) {
+        if (amount >= 1_000_000L && amount % 1_000_000L == 0) return $"{amount / 1_000_000L}M";
+        if (amount >= 1_000L && amount % 1_000L == 0) return $"{amount / 1_000L}k";
+        return $"{amount}g";
+    }
+
     private void OnGameEventFired(GameEvent gameEvent) {
         if (!this.IsOpen || gameEvent == null) return;
 
@@ -396,7 +488,7 @@ public partial class CasinoSessionService : ICasinoSessionService {
                     bool shouldHelp = decision.EffectiveEvent is ChatGameEvent ce && ce.Command.StartsWith('!') ||
                                       decision.EffectiveEvent is DiceRollGameEvent de && !de.IsLocalPlayer;
                     if (shouldHelp) {
-                        string helpMsg = CasinoEventRouter.BuildAmbiguityHelpMessage(decision.EffectiveEvent, decision.AmbiguousCandidates);
+                        string helpMsg = CasinoEventRouter.BuildAmbiguityHelpMessage(decision.EffectiveEvent, decision.AmbiguousCandidates, this.messageLanguage);
                         this.SendPrivateOrPublic(decision.EffectiveEvent.Sender, helpMsg);
                     }
                 }
@@ -410,8 +502,13 @@ public partial class CasinoSessionService : ICasinoSessionService {
 
         switch (decision.GlobalCommand) {
             case "!tables":
-                this.SendPrivateOrPublic(sender, CasinoEventRouter.BuildTablesListMessage(this.tables));
+                this.SendPrivateOrPublic(sender, CasinoEventRouter.BuildTablesListMessage(this.tables, this.messageLanguage));
                 break;
+
+            case "!help": {
+                this.HandleGlobalHelp(sender, decision.GlobalArgument);
+                break;
+            }
 
             case "!join": {
                 string aliasArg = SanitizeAlias(decision.GlobalArgument);
@@ -425,15 +522,15 @@ public partial class CasinoSessionService : ICasinoSessionService {
                         .ToList();
 
                     string msg = validAliases.Count > 0
-                        ? $"[Casino] Table introuvable. Tables ouvertes : {string.Join(" | ", validAliases)}"
-                        : "[Casino] Aucune table n'est actuellement ouverte.";
+                        ? GameMessageCatalog.Format(this.messageLanguage, "casino_table_not_found", string.Join(" | ", validAliases))
+                        : GameMessageCatalog.Format(this.messageLanguage, "casino_no_tables_open");
                     this.SendPrivateOrPublic(sender, msg);
                     return;
                 }
 
                 this.AssignPlayerToTable(sender, table.TableId);
-                string example = CasinoEventRouter.BuildExampleCommand(table);
-                this.SendPrivateOrPublic(sender, $"[Casino] Vous êtes assis à la table {table.Game.Name} (!{table.Alias}). Commandes : {example}");
+                string example = CasinoEventRouter.BuildExampleCommand(table, this.messageLanguage);
+                this.SendPrivateOrPublic(sender, GameMessageCatalog.Format(this.messageLanguage, "casino_seated_at_table", table.Game.Name, table.Alias, example));
                 break;
             }
 
@@ -442,11 +539,11 @@ public partial class CasinoSessionService : ICasinoSessionService {
                 this.UnseatPlayer(sender);
                 var account = this.ledgerService.GetPlayerAccount(sender);
                 string balanceHint = account != null && account.CurrentBalance != 0L
-                    ? " Pensez à vérifier !balance ou !cashout avant de partir."
+                    ? GameMessageCatalog.Format(this.messageLanguage, "casino_balance_hint")
                     : string.Empty;
                 string msg = !string.IsNullOrEmpty(previousAlias)
-                    ? $"[Casino] Vous avez quitté la table !{previousAlias}.{balanceHint}"
-                    : $"[Casino] Vous n'êtes assis à aucune table.{balanceHint}";
+                    ? GameMessageCatalog.Format(this.messageLanguage, "casino_left_table", previousAlias, balanceHint)
+                    : GameMessageCatalog.Format(this.messageLanguage, "casino_not_seated", balanceHint);
                 this.SendPrivateOrPublic(sender, msg);
                 break;
             }
@@ -460,6 +557,52 @@ public partial class CasinoSessionService : ICasinoSessionService {
                 this.StateChanged?.Invoke();
                 break;
         }
+    }
+
+    private void HandleGlobalHelp(string sender, string rawArgument) {
+        string arg = SanitizeAlias(rawArgument);
+
+        if (arg.Equals("casino", StringComparison.OrdinalIgnoreCase)) {
+            this.SendPrivateOrPublic(sender, GameMessageCatalog.Format(this.messageLanguage, "casino_global_help"));
+            return;
+        }
+
+        // Explicit !help <alias>
+        if (!string.IsNullOrEmpty(arg)) {
+            var targetTable = this.tables.FirstOrDefault(t =>
+                t.Engine != null && t.Engine.IsRunning && t.Alias.Equals(arg, StringComparison.OrdinalIgnoreCase));
+
+            if (targetTable == null) {
+                var validAliases = this.tables
+                    .Where(t => t.Engine != null && t.Engine.IsRunning)
+                    .Select(t => $"!help {t.Alias} ({t.Game.Name})")
+                    .ToList();
+
+                string errMsg = validAliases.Count > 0
+                    ? GameMessageCatalog.Format(this.messageLanguage, "casino_table_not_found", string.Join(" | ", validAliases))
+                    : GameMessageCatalog.Format(this.messageLanguage, "casino_no_tables_open");
+                this.SendPrivateOrPublic(sender, errMsg);
+                return;
+            }
+
+            string tableHelp = targetTable.Engine!.BuildHelpMessage();
+            string footer = GameMessageCatalog.Format(this.messageLanguage, "casino_help_table_footer", targetTable.Alias);
+            this.SendPrivateOrPublic(sender, tableHelp + footer);
+            return;
+        }
+
+        // No argument: if seated at an active table, send that table's help; otherwise send general Casino help
+        if (this.playerSeatedTables.TryGetValue(sender, out Guid seatedId)) {
+            var seatedTable = this.FindTable(seatedId);
+            if (seatedTable?.Engine != null && seatedTable.Engine.IsRunning) {
+                string tableHelp = seatedTable.Engine.BuildHelpMessage();
+                string footer = GameMessageCatalog.Format(this.messageLanguage, "casino_help_table_footer", seatedTable.Alias);
+                this.SendPrivateOrPublic(sender, tableHelp + footer);
+                return;
+            }
+        }
+
+        this.SendPrivateOrPublic(sender, GameMessageCatalog.Format(this.messageLanguage, "casino_global_help"));
     }
 
     private void OnTableBroadcastRequested(CasinoTableInstance table, GameBroadcastRequest request) {
@@ -589,6 +732,7 @@ public partial class CasinoSessionService : ICasinoSessionService {
         if (name.Contains("Roulette", StringComparison.OrdinalIgnoreCase)) return "roulette";
         if (name.Contains("Slot", StringComparison.OrdinalIgnoreCase)) return "slots";
         if (name.Contains("Derby", StringComparison.OrdinalIgnoreCase)) return "derby";
+        if (name.Contains("Dart", StringComparison.OrdinalIgnoreCase)) return "darts";
 
         string cleanName = SanitizeAlias(name);
         if (cleanName.Length > 10) cleanName = cleanName.Substring(0, 10);

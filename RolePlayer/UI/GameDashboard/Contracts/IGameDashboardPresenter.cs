@@ -25,10 +25,12 @@ public interface IGameDashboardPresenter : IDisposable {
     string LastErrorKey { get; }
     bool IsCasinoActive { get; }
     bool AllowChatRegistration { get; set; }
+    GameMessageLanguage SelectedMessageLanguage { get; }
 
     void SelectGame(GameDefinition? game);
     void ToggleChannel(GameChatChannel channel);
     void SetBroadcastChannel(GameChatChannel channel);
+    void SetMessageLanguage(GameMessageLanguage language);
     void StartSession();
     void StopSession();
     void SetVariable(string key, object value);

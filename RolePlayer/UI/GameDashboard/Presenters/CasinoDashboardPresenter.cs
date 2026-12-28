@@ -5,6 +5,7 @@ using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.API.GameEvents.Contracts;
+using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.Core.Emotes.Models;
 using RolePlayer.Core.GameEngine.Contracts;
@@ -24,9 +25,13 @@ public class CasinoDashboardPresenter : ICasinoDashboardPresenter {
     private readonly IObjectTable objectTable;
     private readonly IDataManager dataManager;
     private readonly IPlayerNameNormalizer nameNormalizer;
+    private readonly IConfigurationService? configurationService;
     private readonly Func<IPlayerCharacter, uint> worldIdReader;
     private readonly Func<uint, string> worldNameResolver;
     private readonly Dictionary<uint, string> worldNameCache = new();
+
+    private string advertisementIntro = string.Empty;
+    private GameChatChannel advertisementChannel = GameChatChannel.Shout;
 
     public bool IsCasinoOpen => this.casinoSession.IsOpen;
     public bool IsSoloActive => this.modeCoordinator.IsSoloActive;
@@ -46,6 +51,40 @@ public class CasinoDashboardPresenter : ICasinoDashboardPresenter {
     }
 
     public bool SendTellOnSettlement { get; set; } = true;
+
+    public GameMessageLanguage MessageLanguage {
+        get => this.casinoSession.MessageLanguage;
+        set {
+            this.casinoSession.MessageLanguage = value;
+            if (this.configurationService != null) {
+                this.configurationService.GetConfig().GameMessageLanguage = value.ToCode();
+                this.configurationService.Save();
+            }
+        }
+    }
+
+    public string AdvertisementIntro {
+        get => this.advertisementIntro;
+        set {
+            string clean = value ?? string.Empty;
+            if (this.advertisementIntro == clean) return;
+            this.advertisementIntro = clean;
+            if (this.configurationService != null) {
+                this.configurationService.GetConfig().CasinoAdvertisementIntro = clean;
+                this.configurationService.Save();
+            }
+        }
+    }
+
+    public GameChatChannel AdvertisementChannel {
+        get => this.advertisementChannel;
+        set => this.advertisementChannel = value == GameChatChannel.Tell ? GameChatChannel.Shout : value;
+    }
+
+    public string AdvertisementPreview => this.casinoSession.BuildAdvertisementMessage(this.advertisementIntro);
+
+    public bool HasActiveTables =>
+        this.casinoSession.Tables.Any(t => t.Engine != null && t.Engine.IsRunning && !t.IsPaused);
 
     public IReadOnlyList<GameDefinition> AvailableGames =>
         this.libraryService.GetAvailableGames() as IReadOnlyList<GameDefinition> ?? this.libraryService.GetAvailableGames().ToList();
@@ -120,8 +159,9 @@ public class CasinoDashboardPresenter : ICasinoDashboardPresenter {
         IEmoteCache emoteCache,
         IObjectTable objectTable,
         IDataManager dataManager,
-        IPlayerNameNormalizer nameNormalizer)
-        : this(libraryService, casinoSession, ledgerService, modeCoordinator, targetManager, emoteCache, objectTable, dataManager, nameNormalizer, null, null) { }
+        IPlayerNameNormalizer nameNormalizer,
+        IConfigurationService configurationService)
+        : this(libraryService, casinoSession, ledgerService, modeCoordinator, targetManager, emoteCache, objectTable, dataManager, nameNormalizer, null, null, configurationService) { }
 
     public CasinoDashboardPresenter(
         IGameLibraryService libraryService,
@@ -134,7 +174,8 @@ public class CasinoDashboardPresenter : ICasinoDashboardPresenter {
         IDataManager dataManager,
         IPlayerNameNormalizer nameNormalizer,
         Func<IPlayerCharacter, uint>? worldIdReader = null,
-        Func<uint, string>? worldNameResolver = null) {
+        Func<uint, string>? worldNameResolver = null,
+        IConfigurationService? configurationService = null) {
 
         this.libraryService = libraryService;
         this.casinoSession = casinoSession;
@@ -145,8 +186,14 @@ public class CasinoDashboardPresenter : ICasinoDashboardPresenter {
         this.objectTable = objectTable;
         this.dataManager = dataManager;
         this.nameNormalizer = nameNormalizer;
+        this.configurationService = configurationService;
         this.worldIdReader = worldIdReader ?? (p => p.HomeWorld.RowId);
         this.worldNameResolver = worldNameResolver ?? this.ResolveLuminaWorldName;
+
+        if (this.configurationService != null) {
+            this.casinoSession.MessageLanguage = GameMessageLanguageExtensions.Parse(this.configurationService.GetConfig().GameMessageLanguage);
+            this.advertisementIntro = this.configurationService.GetConfig().CasinoAdvertisementIntro ?? string.Empty;
+        }
 
         this.casinoSession.ErrorReported += this.OnErrorReported;
     }
@@ -286,6 +333,11 @@ public class CasinoDashboardPresenter : ICasinoDashboardPresenter {
 
     public void DismissTellWarnings() {
         this.casinoSession.DismissTellWarnings();
+    }
+
+    public bool BroadcastAdvertisement() {
+        this.DismissError();
+        return this.casinoSession.BroadcastAdvertisement(this.advertisementIntro, this.advertisementChannel);
     }
 
     private void OnErrorReported(string key) {

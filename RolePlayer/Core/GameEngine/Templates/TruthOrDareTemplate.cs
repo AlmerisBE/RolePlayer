@@ -13,6 +13,13 @@ public class TruthOrDareTemplate : IDefaultGameTemplate {
             Name = "Truth or Dare",
             Author = "Almeris",
             Description = "Everyone rolls. Highest score asks Truth or Dare to the lowest score.",
+            HelpText = "[Truth or Dare] Join the circle and wait for your turn; choose Truth or Dare when selected by the host.",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Truth or Dare] Join the circle and wait for your turn; choose Truth or Dare when selected by the host.",
+                ["fr"] = "[Action ou Vérité] Rejoignez la partie et attendez votre tour ; choisissez Action ou Vérité quand vous êtes désigné(e).",
+                ["de"] = "[Wahrheit oder Pflicht] Tritt der Runde bei und wähle Wahrheit oder Pflicht, wenn du an der Reihe bist.",
+                ["ja"] = "[真実か挑戦か] 参加して自分の番を待ち、選ばれたら真実 (Truth) か挑戦 (Dare) を選びましょう。"
+            },
             AllowChatRegistration = true,
             InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { { "highest_roll", 0 }, { "lowest_roll", 999 }, { "highest_player", "" }, { "lowest_player", "" }, { "rolls_count", 0 } },
             Stages = new List<GameStage> {

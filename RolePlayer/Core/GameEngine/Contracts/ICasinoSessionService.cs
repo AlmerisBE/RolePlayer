@@ -10,6 +10,7 @@ public interface ICasinoSessionService : IDisposable {
     HashSet<GameChatChannel> ListeningChannels { get; }
     bool PreferPrivateTells { get; set; }
     bool FallbackToPublicOnTellFailure { get; set; }
+    GameMessageLanguage MessageLanguage { get; set; }
 
     IReadOnlyList<CasinoTableInstance> Tables { get; }
     IReadOnlyDictionary<string, Guid> PlayerSeatedTables { get; }
@@ -40,4 +41,7 @@ public interface ICasinoSessionService : IDisposable {
 
     void SettlePlayer(string playerName, bool sendTellRecap = true);
     void DismissTellWarnings();
+
+    string BuildAdvertisementMessage(string? customIntro = null);
+    bool BroadcastAdvertisement(string? customIntro = null, GameChatChannel channel = GameChatChannel.Shout);
 }

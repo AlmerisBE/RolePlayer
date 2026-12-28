@@ -62,6 +62,23 @@ public class DashboardHeaderComponent {
 
         ImGui.EndDisabled();
 
+        ImGui.SameLine();
+        ImGui.Spacing();
+        ImGui.SameLine();
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(this.localization.Translate("host_message_language"));
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(105f);
+        if (ImGui.BeginCombo("##MessageLanguage", this.presenter.SelectedMessageLanguage.ToDisplayName())) {
+            foreach (var lang in GameMessageLanguageExtensions.All) {
+                if (ImGui.Selectable(lang.ToDisplayName(), this.presenter.SelectedMessageLanguage == lang)) {
+                    this.presenter.SetMessageLanguage(lang);
+                }
+            }
+            ImGui.EndCombo();
+        }
+
         // US-CAS-11: "Mode Casino" entry point button
         float casinoBtnWidth = 125f;
         float rightPos = ImGui.GetWindowContentRegionMax().X - casinoBtnWidth - 8f;

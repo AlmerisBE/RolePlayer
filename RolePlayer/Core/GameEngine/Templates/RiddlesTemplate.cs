@@ -13,6 +13,13 @@ public class RiddlesTemplate : IDefaultGameTemplate {
             Name = "Emote Riddles",
             Author = "Almeris",
             Description = "Answer the riddle by performing the correct emote before time runs out! First to reach the max score wins.",
+            HelpText = "[Riddles] Listen to the host's riddle and type your answer directly in chat. First correct answer scores!",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Riddles] Listen to the host's riddle and type your answer directly in chat. First correct answer scores!",
+                ["fr"] = "[Énigmes] Lisez l'énigme posée par l'hôte et tapez votre réponse directement dans le chat. La première bonne réponse marque !",
+                ["de"] = "[Rätsel] Lies das Rätsel des Hosts und tippe deine Antwort direkt in den Chat. Die erste richtige Antwort punktet!",
+                ["ja"] = "[なぞなぞ] ホストが出題するなぞなぞの答えをチャットに入力してください。最初の正解者が得点します！"
+            },
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "TrackScores", "true" } },
             InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { { "expected_emote_id", 0 }, { "riddle_text", "I am joy incarnate!" }, { "round_duration", 30 }, { "max_score", 3 } },

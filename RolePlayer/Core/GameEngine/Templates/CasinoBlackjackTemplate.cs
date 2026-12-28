@@ -13,6 +13,13 @@ public class CasinoBlackjackTemplate : IDefaultGameTemplate {
             Name = "Casino Blackjack (vs Dealer)",
             Author = "Almeris",
             Description = "Players bet with !bet <amount>, draw cards via /random 13, and use !hit, !double, or !stand. Host rolls /random 13 to play the dealer hand up to 17.",
+            HelpText = "[Casino Blackjack] Place your bet with !bet <amount> (min {Var.min_bet}g). Once cards are dealt, type !hit to draw or !stand to hold. Closest to 21 wins!",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Casino Blackjack] Place your bet with !bet <amount> (min {Var.min_bet}g). Once cards are dealt, type !hit to draw or !stand to hold. Closest to 21 wins!",
+                ["fr"] = "[Casino Blackjack] Misez avec !bet <montant> (min {Var.min_bet}g). Une fois les cartes distribuées, tapez !hit pour tirer ou !stand pour rester. Le plus proche de 21 gagne !",
+                ["de"] = "[Casino Blackjack] Setze mit !bet <Betrag> (Min. {Var.min_bet}g). Nach dem Austeilen tippe !hit zum Ziehen oder !stand zum Halten. Am nächsten an 21 gewinnt!",
+                ["ja"] = "[Casino Blackjack] !bet <金額> (最低 {Var.min_bet}g) でベット。配られたら !hit (引く) または !stand (止める) を入力してください。"
+            },
             DefaultAlias = "bj",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {

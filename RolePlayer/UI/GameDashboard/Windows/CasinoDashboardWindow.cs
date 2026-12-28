@@ -149,6 +149,20 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
         }
 
         ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(this.localization.Translate("host_message_language"));
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(100f);
+        if (ImGui.BeginCombo("##CasinoMessageLanguage", this.presenter.MessageLanguage.ToDisplayName())) {
+            foreach (var lang in GameMessageLanguageExtensions.All) {
+                if (ImGui.Selectable(lang.ToDisplayName(), this.presenter.MessageLanguage == lang)) {
+                    this.presenter.MessageLanguage = lang;
+                }
+            }
+            ImGui.EndCombo();
+        }
+
+        ImGui.SameLine();
         bool preferTells = this.presenter.PreferPrivateTells;
         if (ImGui.Checkbox(this.localization.Translate("casino_prefer_tells"), ref preferTells))
             this.presenter.PreferPrivateTells = preferTells;
@@ -186,6 +200,54 @@ public class CasinoDashboardWindow : Window, ICasinoDashboardWindow {
                 ImGui.SetTooltip(this.localization.Translate("casino_blocked_by_solo"));
             }
             ImGui.EndDisabled();
+        }
+
+        // Row 3: Croupier /shout Advertisement bar
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(this.localization.Translate("casino_ad_label"));
+        ImGui.SameLine();
+
+        string adIntro = this.presenter.AdvertisementIntro;
+        ImGui.SetNextItemWidth(320f);
+        if (ImGui.InputTextWithHint("##CasinoAdIntro", this.localization.Translate("casino_ad_intro_hint"), ref adIntro, 200)) {
+            this.presenter.AdvertisementIntro = adIntro;
+        }
+
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(95f);
+        string adChanKey = $"channel_{this.presenter.AdvertisementChannel.ToString().ToLowerInvariant()}";
+        if (ImGui.BeginCombo("##CasinoAdChannel", this.localization.Translate(adChanKey))) {
+            var adChannels = new[] { GameChatChannel.Shout, GameChatChannel.Yell, GameChatChannel.Say };
+            foreach (var ch in adChannels) {
+                string key = $"channel_{ch.ToString().ToLowerInvariant()}";
+                if (ImGui.Selectable(this.localization.Translate(key), this.presenter.AdvertisementChannel == ch)) {
+                    this.presenter.AdvertisementChannel = ch;
+                }
+            }
+            ImGui.EndCombo();
+        }
+
+        ImGui.SameLine();
+        bool canAdvertise = this.presenter.IsCasinoOpen && this.presenter.HasActiveTables;
+        string preview = this.presenter.AdvertisementPreview;
+        ImGui.BeginDisabled(!canAdvertise);
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.75f, 0.52f, 0.14f, 1.0f));
+        if (ImGui.Button(this.localization.Translate("casino_ad_button"))) {
+            this.presenter.BroadcastAdvertisement();
+        }
+        ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+            string tip = canAdvertise
+                ? $"{preview}\n({preview.Length}/480)"
+                : this.localization.Translate("casino_ad_disabled_tooltip");
+            ImGui.SetTooltip(tip);
+        }
+        ImGui.EndDisabled();
+
+        if (canAdvertise) {
+            ImGui.SameLine();
+            ImGui.TextDisabled($"({preview.Length}/480)");
         }
     }
 

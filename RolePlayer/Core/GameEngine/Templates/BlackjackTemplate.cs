@@ -13,6 +13,13 @@ public class BlackjackTemplate : IDefaultGameTemplate {
             Name = "Dice Blackjack",
             Author = "Almeris",
             Description = "Roll closer to 21 without busting. Use /random 10 to hit or type !stand to pass.",
+            HelpText = "[Blackjack] Beat the dealer without exceeding 21. Join the round, roll your cards as instructed, then use !hit (draw) or !stand (hold).",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Blackjack] Beat the dealer without exceeding 21. Join the round, roll your cards as instructed, then use !hit (draw) or !stand (hold).",
+                ["fr"] = "[Blackjack] Battez le croupier sans dépasser 21. Rejoignez la manche, tirez vos cartes selon les consignes puis utilisez !hit (tirer) ou !stand (rester).",
+                ["de"] = "[Blackjack] Schlage den Dealer ohne über 21 zu kommen. Tritt der Runde bei, ziehe Karten und nutze !hit (ziehen) oder !stand (halten).",
+                ["ja"] = "[Blackjack] 21を超えずにディーラーに勝ちましょう。参加後、!hit (もう1枚) または !stand (勝負) を選びます。"
+            },
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string> { { "TrackScores", "true" } },
             InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) {

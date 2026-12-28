@@ -143,5 +143,12 @@
   "casino_close_confirm_yes": "強制終了",
   "casino_close_confirm_cancel": "キャンセル",
   "casino_tell_warning": "/tell 送信失敗: {0}",
-  "casino_dismiss": "閉じる"
+  "casino_dismiss": "閉じる",
+  "host_message_language": "チャット言語:",
+  "casino_ad_label": "宣伝:",
+  "casino_ad_intro_hint": "自由な導入文 (例: 店舗名・場所など)...",
+  "casino_ad_button": "宣伝を送信",
+  "casino_ad_disabled_tooltip": "宣伝するにはカジノを開き、稼働中 (一時停止でない) のテーブルを1つ以上開始してください。",
+  "casino_ad_error_closed": "宣伝を送信する前にカジノを開いてください。",
+  "casino_ad_error_no_active_tables": "稼働中のテーブルを1つ以上開始してから宣伝してください。"
 }

@@ -115,7 +115,7 @@ public class CasinoMultiTableRoutingTests {
         });
         broadcaster.Received(1).SendTell(
             "Alice",
-            Arg.Is<string>(m => m.Contains("Plusieurs tables") && m.Contains("!bj") && m.Contains("!roulette")),
+            Arg.Is<string>(m => m.Contains("Multiple tables") && m.Contains("!bj") && m.Contains("!roulette")),
             GameChatChannel.Say);
 
         // 3. Priority 2: !join bj seats Alice -> non-prefixed !bet goes to Blackjack

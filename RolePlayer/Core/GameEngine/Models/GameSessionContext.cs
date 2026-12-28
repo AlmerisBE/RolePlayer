@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Models;
+namespace RolePlayer.Core.GameEngine.Models;
 
 using System;
 using System.Collections.Generic;
@@ -18,5 +18,6 @@ public class GameSessionContext {
     }
 
     public GameChatChannel BroadcastChannel { get; set; } = GameChatChannel.Say;
+    public GameMessageLanguage MessageLanguage { get; set; } = GameMessageLanguage.English;
     public GameEvent? CurrentEvent { get; set; }
 }

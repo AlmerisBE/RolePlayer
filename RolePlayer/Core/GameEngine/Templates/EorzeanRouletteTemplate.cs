@@ -13,6 +13,13 @@ public class EorzeanRouletteTemplate : IDefaultGameTemplate {
             Name = "Eorzean Roulette (0-36)",
             Author = "Almeris",
             Description = "Players place bets with !bet <amount> <red|black|even|odd|1-18|19-36|1st12|2nd12|3rd12|0..36>. Host rolls /random 37 (37 = 0 Green).",
+            HelpText = "[Roulette] Place your bet with !bet <amount> <target> (min {Var.min_bet}g). Targets: red, black, even, odd, low (1-18), high (19-36), or an exact number (0-36).",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Roulette] Place your bet with !bet <amount> <target> (min {Var.min_bet}g). Targets: red, black, even, odd, low (1-18), high (19-36), or an exact number (0-36).",
+                ["fr"] = "[Roulette] Misez avec !bet <montant> <cible> (min {Var.min_bet}g). Cibles : red/rouge, black/noir, even/pair, odd/impair, low (1-18), high (19-36), ou un numéro exact (0-36).",
+                ["de"] = "[Roulette] Setze mit !bet <Betrag> <Ziel> (Min. {Var.min_bet}g). Ziele: red, black, even, odd, low (1-18), high (19-36) oder eine genaue Zahl (0-36).",
+                ["ja"] = "[Roulette] !bet <金額> <賭け先> (最低 {Var.min_bet}g) でベット。賭け先: red, black, even, odd, low (1-18), high (19-36)、または数字 (0-36)。"
+            },
             DefaultAlias = "roulette",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {

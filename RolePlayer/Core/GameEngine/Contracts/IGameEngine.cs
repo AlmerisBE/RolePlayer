@@ -35,6 +35,8 @@ public interface IGameEngine : IDisposable {
     void RemoveParticipant(string name);
     void AdvanceStage();
     string CurrentStageDescription { get; }
+    GameMessageLanguage MessageLanguage { get; set; }
     void SetVariable(string key, object value);
+    string BuildHelpMessage();
     IReadOnlyList<TimeSpan> RemainingTimers { get; }
 }

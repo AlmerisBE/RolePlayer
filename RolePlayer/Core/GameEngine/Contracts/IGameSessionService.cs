@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.GameEngine.Contracts;
+namespace RolePlayer.Core.GameEngine.Contracts;
 
 using RolePlayer.Core.GameEngine.Models;
 using System;
@@ -22,6 +22,7 @@ public interface IGameSessionService : IDisposable {
     string NextManualStageName { get; }
     string CurrentStageDescription { get; }
     bool AllowChatRegistration { get; set; }
+    GameMessageLanguage MessageLanguage { get; set; }
     void AddParticipant(string name);
     void RemoveParticipant(string name);
     void AdvanceStage();

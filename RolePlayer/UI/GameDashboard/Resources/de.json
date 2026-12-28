@@ -143,5 +143,12 @@
   "casino_close_confirm_yes": "Trotzdem schließen",
   "casino_close_confirm_cancel": "Abbrechen",
   "casino_tell_warning": "/tell-Zustellung fehlgeschlagen: {0}",
-  "casino_dismiss": "Schließen"
+  "casino_dismiss": "Schließen",
+  "host_message_language": "Chat-Sprache:",
+  "casino_ad_label": "Werbung:",
+  "casino_ad_intro_hint": "Eigener Einleitungstext (z.B. Ort, Tavernenname)...",
+  "casino_ad_button": "Werben",
+  "casino_ad_disabled_tooltip": "Öffne das Casino und starte mindestens einen aktiven (nicht pausierten) Tisch zum Werben.",
+  "casino_ad_error_closed": "Öffne zuerst das Casino, um eine Werbung zu senden.",
+  "casino_ad_error_no_active_tables": "Starte mindestens einen aktiven (nicht pausierten) Tisch, um zu werben."
 }

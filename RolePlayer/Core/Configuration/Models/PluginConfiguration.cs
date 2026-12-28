@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Core.Configuration.Models;
+namespace RolePlayer.Core.Configuration.Models;
 
 using Dalamud.Configuration;
 using Dalamud.Game.ClientState.Keys;
@@ -21,4 +21,7 @@ public class PluginConfiguration : IPluginConfiguration {
     public MiniHudConfig MiniHud { get; set; } = new();
 
     public bool HasInstalledDefaultGames { get; set; } = false;
+
+    public string GameMessageLanguage { get; set; } = "en";
+    public string CasinoAdvertisementIntro { get; set; } = string.Empty;
 }

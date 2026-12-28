@@ -143,5 +143,12 @@
   "casino_close_confirm_yes": "Close Anyway",
   "casino_close_confirm_cancel": "Cancel",
   "casino_tell_warning": "Private /tell delivery failed: {0}",
-  "casino_dismiss": "Dismiss"
+  "casino_dismiss": "Dismiss",
+  "host_message_language": "Messages:",
+  "casino_ad_label": "Advertise:",
+  "casino_ad_intro_hint": "Custom intro (e.g. venue name, location)...",
+  "casino_ad_button": "Broadcast Ad",
+  "casino_ad_disabled_tooltip": "Open the Casino and start at least one active (unpaused) table to broadcast.",
+  "casino_ad_error_closed": "Open the Casino before broadcasting an advertisement.",
+  "casino_ad_error_no_active_tables": "Start at least one active (unpaused) table before broadcasting."
 }

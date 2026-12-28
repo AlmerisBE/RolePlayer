@@ -40,5 +40,6 @@ public class GameDashboardFeature : IFeatureModule {
         services.AddSingleton<Window>(provider => provider.GetRequiredService<GameDashboardWindow>());
 
         services.AddSingleton<ICommand, DashboardCommand>();
+        services.AddSingleton<ICommand, CasinoCommand>();
     }
 }

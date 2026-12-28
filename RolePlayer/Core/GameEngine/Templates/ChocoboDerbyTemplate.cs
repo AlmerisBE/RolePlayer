@@ -13,6 +13,13 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
             Name = "Chocobo Derby (Pari-Mutuel)",
             Author = "Almeris",
             Description = "Pari-mutuel chocobo racing with organizer bank commission (default 10%, disableable) and full jackpot rollover when no one wins. Players bet with !bet <amount> <1..4>; once started, use !race for auto-rolls every 5s and !pause to pause.",
+            HelpText = "[Chocobo Derby] Bet on a racer (1-4) with !bet <amount> <1-4> (min {Var.min_bet}g). Watch the race unfold — winning bettors split the pot (minus commission), or it rolls into the jackpot!",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Chocobo Derby] Bet on a racer (1-4) with !bet <amount> <1-4> (min {Var.min_bet}g). Watch the race unfold — winning bettors split the pot (minus commission), or it rolls into the jackpot!",
+                ["fr"] = "[Chocobo Derby] Pariez sur un chocobo (1 à 4) avec !bet <montant> <1-4> (min {Var.min_bet}g). Les gagnants se partagent la cagnotte (hors commission), sinon elle rejoint le jackpot !",
+                ["de"] = "[Chocobo Derby] Wette auf einen Chocobo (1-4) mit !bet <Betrag> <1-4> (Min. {Var.min_bet}g). Gewinner teilen sich den Pot (abzgl. Gebühr), sonst wandert er in den Jackpot!",
+                ["ja"] = "[Chocobo Derby] !bet <金額> <1-4> (最低 {Var.min_bet}g) で1〜4番のチョコボに賭けます。的中者でプールを山分け、不在時はジャックポットに繰り越されます！"
+            },
             DefaultAlias = "derby",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {

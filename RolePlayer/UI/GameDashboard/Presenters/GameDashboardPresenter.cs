@@ -5,6 +5,7 @@ using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 using Microsoft.Extensions.DependencyInjection;
 using RolePlayer.API.GameEvents.Contracts;
+using RolePlayer.Core.Configuration.Contracts;
 using RolePlayer.Core.Emotes.Contracts;
 using RolePlayer.Core.Emotes.Models;
 using RolePlayer.Core.GameEngine.Contracts;
@@ -23,6 +24,7 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
     private IDataManager dataManager;
     private IPlayerNameNormalizer nameNormalizer;
     private ISessionModeCoordinator? modeCoordinator;
+    private IConfigurationService? configurationService;
     private Func<IPlayerCharacter, uint> worldIdReader;
     private Func<uint, string> worldNameResolver;
 
@@ -34,6 +36,7 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
     public GameDefinition? SelectedGame { get; private set; }
     public GameChatChannel SelectedBroadcastChannel { get; private set; } = GameChatChannel.Say;
     public HashSet<GameChatChannel> SelectedChannels { get; private set; } = new() { GameChatChannel.Say };
+    public GameMessageLanguage SelectedMessageLanguage { get; private set; } = GameMessageLanguage.English;
     public SessionState CurrentState => this.sessionService.CurrentState;
     public IReadOnlyList<string> Participants => this.sessionService.Participants;
 
@@ -88,8 +91,9 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
         IObjectTable objectTable,
         IDataManager dataManager,
         IPlayerNameNormalizer nameNormalizer,
-        ISessionModeCoordinator modeCoordinator)
-        : this(libraryService, sessionService, targetManager, emoteCache, objectTable, dataManager, nameNormalizer, null, null, modeCoordinator) { }
+        ISessionModeCoordinator modeCoordinator,
+        IConfigurationService configurationService)
+        : this(libraryService, sessionService, targetManager, emoteCache, objectTable, dataManager, nameNormalizer, null, null, modeCoordinator, configurationService) { }
 
     public GameDashboardPresenter(
         IGameLibraryService libraryService,
@@ -101,7 +105,8 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
         IPlayerNameNormalizer nameNormalizer,
         Func<IPlayerCharacter, uint>? worldIdReader = null,
         Func<uint, string>? worldNameResolver = null,
-        ISessionModeCoordinator? modeCoordinator = null) {
+        ISessionModeCoordinator? modeCoordinator = null,
+        IConfigurationService? configurationService = null) {
 
         this.libraryService = libraryService;
         this.sessionService = sessionService;
@@ -111,8 +116,14 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
         this.dataManager = dataManager;
         this.nameNormalizer = nameNormalizer;
         this.modeCoordinator = modeCoordinator;
+        this.configurationService = configurationService;
         this.worldIdReader = worldIdReader ?? (p => p.HomeWorld.RowId);
         this.worldNameResolver = worldNameResolver ?? this.ResolveLuminaWorldName;
+
+        if (this.configurationService != null) {
+            this.SelectedMessageLanguage = GameMessageLanguageExtensions.Parse(this.configurationService.GetConfig().GameMessageLanguage);
+            this.sessionService.MessageLanguage = this.SelectedMessageLanguage;
+        }
 
         this.sessionService.ErrorReported += this.OnErrorReported;
         this.sessionService.SessionStateChanged += this.DismissError;
@@ -173,13 +184,23 @@ public class GameDashboardPresenter : IGameDashboardPresenter {
         this.SelectedChannels.Add(channel);
     }
 
+    public void SetMessageLanguage(GameMessageLanguage language) {
+        this.SelectedMessageLanguage = language;
+        this.sessionService.MessageLanguage = language;
+        if (this.configurationService != null) {
+            this.configurationService.GetConfig().GameMessageLanguage = language.ToCode();
+            this.configurationService.Save();
+        }
+    }
+
     public void StartSession() {
         if (this.SelectedGame == null || this.SelectedChannels.Count == 0) return;
 
         var config = new GameSessionConfig {
             Game = this.SelectedGame,
             BroadcastChannel = this.SelectedBroadcastChannel,
-            ListeningChannels = new HashSet<GameChatChannel>(this.SelectedChannels)
+            ListeningChannels = new HashSet<GameChatChannel>(this.SelectedChannels),
+            MessageLanguage = this.SelectedMessageLanguage
         };
 
         this.sessionService.StartSession(config);

@@ -13,6 +13,13 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
             Name = "Emote Slots 777",
             Author = "Almeris",
             Description = "Players pull the slot lever repeatedly by performing emote ID 28 (/poke), can change their stake anytime via !bet <amount> or !spin <amount>, and settle cumulative balances via !balance and !cashout [player].",
+            HelpText = "[Slots 777] Pull the lever with the configured emote (default /poke) or !bet <amount> to spin the 3 reels. Match symbols or triple 7s to win!",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Slots 777] Pull the lever with the configured emote (default /poke) or !bet <amount> to spin the 3 reels. Match symbols or triple 7s to win!",
+                ["fr"] = "[Slots 777] Actionnez le levier avec l'emote configurée (par défaut /poke) ou !bet <montant> pour lancer les 3 rouleaux. Alignez les symboles ou un triple 7 pour gagner !",
+                ["de"] = "[Slots 777] Ziehe den Hebel mit dem eingestellten Emote (Standard /poke) oder !bet <Betrag>, um die 3 Walzen zu drehen. Gleiche Symbole oder Dreifach-7 gewinnen!",
+                ["ja"] = "[Slots 777] 指定エモート (既定 /poke) または !bet <金額> でレバーを引いて3リールを回します。絵柄や777が揃うと勝利！"
+            },
             DefaultAlias = "slots",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {

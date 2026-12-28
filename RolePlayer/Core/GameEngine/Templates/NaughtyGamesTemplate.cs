@@ -13,6 +13,13 @@ public class NaughtyGamesTemplate : IDefaultGameTemplate {
             Name = "Naughty Games Box",
             Author = "Almeris",
             Description = "An endless listening loop for social games. Available commands: !actions, !tod, !naked, !emote. Supports smart tie-breakers.",
+            HelpText = "[Party Game] Follow the host's prompts and roll /random when it is your turn to draw a challenge.",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Party Game] Follow the host's prompts and roll /random when it is your turn to draw a challenge.",
+                ["fr"] = "[Jeu de soirée] Suivez les instructions de l'hôte et lancez /random quand c'est votre tour pour tirer un défi.",
+                ["de"] = "[Partyspiel] Folge den Anweisungen des Hosts und würfle /random, wenn du an der Reihe bist.",
+                ["ja"] = "[パーティーゲーム] ホストの案内に従って、自分の番に /random を振ってお題を引きます。"
+            },
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "TrackScores", "true" }

@@ -73,7 +73,8 @@ public class CasinoCommunicationTests {
         var errMsg = Substitute.For<IChatMessage>();
         errMsg.LogKind.Returns(XivChatType.ErrorMessage);
         errMsg.Message.Returns(new SeString(new TextPayload("Busy Player is currently busy and cannot receive tells.")));
-        chatGui.ChatMessage += Raise.Event<IChatGui.OnHandleableChatMessageDelegate>(errMsg);
+        var onChatMessage = typeof(ChatBroadcaster).GetMethod("OnChatMessage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        onChatMessage!.Invoke(broadcaster, new object[] { errMsg });
 
         Assert.Equal("Busy Player@Moogle", failedPlayer);
 

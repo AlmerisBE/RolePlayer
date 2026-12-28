@@ -13,6 +13,13 @@ public class DeathRollTemplate : IDefaultGameTemplate {
             Name = "Death Roll",
             Author = "Almeris",
             Description = "A classic turn-based game of successive random rolls until someone rolls a 1.",
+            HelpText = "[DeathRoll] Take turns rolling /random <previous roll> starting from {Var.starting_roll}. First player to roll 1 loses!",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[DeathRoll] Take turns rolling /random <previous roll> starting from {Var.starting_roll}. First player to roll 1 loses!",
+                ["fr"] = "[DeathRoll] Lancez tour à tour /random <dernier résultat> en partant de {Var.starting_roll}. Le premier joueur qui tombe sur 1 perd !",
+                ["de"] = "[DeathRoll] Würfelt abwechselnd /random <vorheriger Wurf> ab {Var.starting_roll}. Wer zuerst eine 1 würfelt, verliert!",
+                ["ja"] = "[DeathRoll] {Var.starting_roll} から順番に /random <前回の出目> を振ります。最初に 1 を出した人の負けです！"
+            },
             AllowChatRegistration = true,
             InitialVariables = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) {
                 { "current_max_roll", 999 },

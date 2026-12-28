@@ -13,6 +13,13 @@ public class DicePokerTemplate : IDefaultGameTemplate {
             Name = "Five-Dice Poker Draw",
             Author = "Almeris",
             Description = "Players bet with !bet <amount>, roll five /random 6 dice, optionally reroll slots with !reroll 1 3 5 or !stand, and compete for the pot.",
+            HelpText = "[Dice Poker] Enter the pot with !bet <amount> (min {Var.min_bet}g), roll /random 6 five times, then optionally !reroll <slots> (e.g. !reroll 1 3 5) or !stand. Best poker hand wins!",
+            LocalizedHelpTexts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+                ["en"] = "[Dice Poker] Enter the pot with !bet <amount> (min {Var.min_bet}g), roll /random 6 five times, then optionally !reroll <slots> (e.g. !reroll 1 3 5) or !stand. Best poker hand wins!",
+                ["fr"] = "[Dice Poker] Entrez dans le pot avec !bet <montant> (min {Var.min_bet}g), lancez 5 fois /random 6, puis faites !reroll <positions> (ex. !reroll 1 3 5) ou !stand. La meilleure main gagne !",
+                ["de"] = "[Dice Poker] Tritt mit !bet <Betrag> (Min. {Var.min_bet}g) bei, würfle 5x /random 6, dann optional !reroll <Plätze> (z.B. !reroll 1 3 5) oder !stand. Beste Hand gewinnt!",
+                ["ja"] = "[Dice Poker] !bet <金額> (最低 {Var.min_bet}g) で参加し、/random 6 を5回振ります。!reroll <位置> (例: !reroll 1 3 5) または !stand で勝負！"
+            },
             DefaultAlias = "poker",
             AllowChatRegistration = true,
             Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {

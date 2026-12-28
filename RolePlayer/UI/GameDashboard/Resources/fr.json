@@ -143,5 +143,12 @@
   "casino_close_confirm_yes": "Fermer quand même",
   "casino_close_confirm_cancel": "Annuler",
   "casino_tell_warning": "Échec d'envoi /tell : {0}",
-  "casino_dismiss": "Fermer"
+  "casino_dismiss": "Fermer",
+  "host_message_language": "Langue chat :",
+  "casino_ad_label": "Publicité :",
+  "casino_ad_intro_hint": "Accroche personnalisée (ex. nom de la taverne, lieu)...",
+  "casino_ad_button": "Annoncer",
+  "casino_ad_disabled_tooltip": "Ouvrez le Casino et démarrez au moins une table active (non en pause) pour diffuser une annonce.",
+  "casino_ad_error_closed": "Ouvrez le Casino avant de diffuser une annonce.",
+  "casino_ad_error_no_active_tables": "Démarrez au moins une table active (non en pause) avant de diffuser une annonce."
 }

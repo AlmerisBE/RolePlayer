@@ -101,6 +101,11 @@ public class StateMachineEngine : IGameEngine {
 
     public bool AllowChatRegistration { get; set; } = false;
 
+    public GameMessageLanguage MessageLanguage {
+        get => this.context.MessageLanguage;
+        set => this.context.MessageLanguage = value;
+    }
+
     public event Action<string>? BroadcastRequested;
     public event Action<GameBroadcastRequest>? TargetedBroadcastRequested;
     public event Action<RoundPayoutEvent>? PayoutsRecorded;
@@ -164,6 +169,7 @@ public class StateMachineEngine : IGameEngine {
     public void Initialize(GameSessionConfig config) {
         this.config = config;
         this.context.BroadcastChannel = config.BroadcastChannel;
+        this.context.MessageLanguage = config.MessageLanguage;
     }
 
     public void Start() {
@@ -174,6 +180,7 @@ public class StateMachineEngine : IGameEngine {
         this.context.ActiveBets.Clear();
         this.context.LastRoundPayouts.Clear();
         this.context.BroadcastChannel = this.config.BroadcastChannel;
+        this.context.MessageLanguage = this.config.MessageLanguage;
         this.context.CurrentEvent = null;
         this.autoTransitionDepth = 0;
         this.InvalidateSnapshots();
@@ -292,6 +299,19 @@ public class StateMachineEngine : IGameEngine {
         var originStage = this.currentStage;
         this.context.CurrentEvent = gameEvent;
 
+        if (gameEvent is ChatGameEvent helpChat &&
+            helpChat.Command.Equals("!help", StringComparison.OrdinalIgnoreCase)) {
+            string helpMessage = this.BuildHelpMessage();
+            if (!string.IsNullOrWhiteSpace(helpMessage)) {
+                this.actionExecutionService.RequestBroadcast(
+                    helpMessage,
+                    MessageAudience.PrivateToSender,
+                    helpChat.Sender,
+                    helpChat.Channel);
+            }
+            return;
+        }
+
         int moduleCount = originStage.ActiveModules.Count;
         if (moduleCount > 0) {
             ulong triggeredMask = 0UL;
@@ -327,6 +347,14 @@ public class StateMachineEngine : IGameEngine {
         }
 
         if (this.IsRunning && ReferenceEquals(this.currentStage, originStage)) this.EvaluateTransitions("OnEvent");
+    }
+
+    public string BuildHelpMessage() {
+        var game = this.config?.Game;
+        if (game == null) return string.Empty;
+
+        string raw = game.ResolveHelpText(this.context.MessageLanguage);
+        return this.ResolveStringVariables(raw);
     }
 
     private string ResolveStringVariables(string input) {

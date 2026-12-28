@@ -66,6 +66,15 @@ public class GameSessionService : IGameSessionService {
         }
     }
 
+    private GameMessageLanguage messageLanguage = GameMessageLanguage.English;
+    public GameMessageLanguage MessageLanguage {
+        get => this.activeEngine?.MessageLanguage ?? this.messageLanguage;
+        set {
+            this.messageLanguage = value;
+            if (this.activeEngine != null) this.activeEngine.MessageLanguage = value;
+        }
+    }
+
     public bool StartSession(GameSessionConfig config) {
         if (this.CurrentState != SessionState.Inactive && this.CurrentState != SessionState.Finished) {
             this.logger.Warning("Attempted to start a game session while another is already active.");

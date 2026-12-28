@@ -20,6 +20,7 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IDefaultGameTemplate, CasinoBlackjackTemplate>();
         services.AddSingleton<IDefaultGameTemplate, ChocoboDerbyTemplate>();
         services.AddSingleton<IDefaultGameTemplate, DicePokerTemplate>();
+        services.AddSingleton<IDefaultGameTemplate, DartsTemplate>();
 
         services.AddSingleton<IGameTemplateProvider, DefaultGameTemplateProvider>();
         services.AddSingleton<ISystemMessageTracker, SystemMessageTracker>();
@@ -71,6 +72,7 @@ public class GameEngineFeature : IFeatureModule {
         services.AddSingleton<IGameActionHandler, ChocoboDerbyLedgerHandler>();
         services.AddSingleton<IGameActionHandler, ChocoboDerbyStandingsHandler>();
         services.AddSingleton<IGameActionHandler, ResolveDicePokerHandler>();
+        services.AddSingleton<IGameActionHandler, ResolveDartsHandler>();
 
         // Transient per-engine execution bus and engine instance to preserve event isolation
         services.AddTransient<IGameActionExecutionService, GameActionExecutionService>();
