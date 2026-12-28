@@ -12,11 +12,16 @@ using System.Linq;
 using System.Numerics;
 
 public class GameStageEditorComponent {
-    private ILocalizationService localization;
+    private static readonly Vector4 ColorRed = new(0.95f, 0.35f, 0.35f, 1.0f);
+    private static readonly Vector4 ColorGold = new(0.95f, 0.78f, 0.25f, 1.0f);
+
+    private readonly ILocalizationService localization;
 
     private readonly string[] moduleTypes = { "ChatListener", "DiceListener", "EmoteListener", "TimerListener" };
     private readonly string[] actionTypes;
     private readonly string[] triggerTypes = { "Manual", "Auto", "OnEvent" };
+
+    private readonly Dictionary<string, string> pendingKeyEdits = new();
 
     public GameStageEditorComponent(ILocalizationService localization, IEnumerable<IGameActionHandler> actionHandlers) {
         this.localization = localization;
@@ -27,25 +32,58 @@ public class GameStageEditorComponent {
             .ToArray();
     }
 
+    public void ResetTransientState() {
+        this.pendingKeyEdits.Clear();
+    }
+
     public void Draw(GameDefinition game, ref bool changed) {
-        ImGui.TextDisabled(this.localization.Translate("games_editor_stages"));
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X - 120f);
+        ImGui.TextColored(ColorGold, this.localization.Translate("games_editor_stages"));
+        ImGui.SameLine();
 
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, this.localization.Translate("games_editor_add_stage"))) {
-            game.Stages.Add(new GameStage { Id = $"stage_{game.Stages.Count + 1}", Name = "New Stage" });
+            game.Stages.Add(new GameStage { Id = GenerateUniqueStageId(game.Stages), Name = "New Stage" });
             changed = true;
+        }
+
+        if (HasDuplicateOrEmptyStageIds(game.Stages)) {
+            ImGui.Spacing();
+            ImGui.TextColored(ColorRed, this.localization.Translate("games_editor_stage_id_warning"));
         }
 
         ImGui.Spacing();
 
-        GameStage? stageToRemove = null;
+        int stageToRemove = -1;
+        int stageMoveUp = -1;
+        int stageMoveDown = -1;
 
         for (int i = 0; i < game.Stages.Count; i++) {
             var stage = game.Stages[i];
 
             ImGui.PushID($"Stage_{i}");
-            if (ImGui.CollapsingHeader($"{stage.Name} ({stage.Id})###Header_{i}")) {
+            string startTag = i == 0 ? $" [{this.localization.Translate("games_editor_stage_initial")}]" : string.Empty;
+            if (ImGui.CollapsingHeader($"{stage.Name} ({stage.Id}){startTag}###Header_{i}")) {
                 ImGui.Indent();
+                ImGui.Spacing();
+
+                // Reorder & delete controls for this stage
+                ImGui.PushFont(UiBuilder.IconFont);
+                ImGui.BeginDisabled(i == 0);
+                if (ImGui.SmallButton($"{FontAwesomeIcon.ArrowUp.ToIconString()}##StageUp")) stageMoveUp = i;
+                ImGui.EndDisabled();
+
+                ImGui.SameLine();
+                ImGui.BeginDisabled(i == game.Stages.Count - 1);
+                if (ImGui.SmallButton($"{FontAwesomeIcon.ArrowDown.ToIconString()}##StageDown")) stageMoveDown = i;
+                ImGui.EndDisabled();
+                ImGui.PopFont();
+
+                ImGui.SameLine();
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
+                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Trash, this.localization.Translate("games_editor_delete_stage"))) {
+                    stageToRemove = i;
+                }
+                ImGui.PopStyleColor();
+
                 ImGui.Spacing();
 
                 this.DrawStageCoreFields(stage, ref changed);
@@ -54,25 +92,19 @@ public class GameStageEditorComponent {
                 ImGui.Separator();
                 ImGui.Spacing();
 
-                // On ajoute l'éditeur pour les actions d'entrée
-                this.DrawActionsListEditor("On Enter Actions (Auto)", stage.OnEnterActions, ref changed);
+                this.DrawActionsListEditor("On Enter Actions (Auto)", $"enter_{i}", stage.OnEnterActions, ref changed);
 
                 ImGui.Spacing();
                 ImGui.Separator();
                 ImGui.Spacing();
 
-                this.DrawModulesEditor(stage, ref changed);
+                this.DrawModulesEditor(stage, i, ref changed);
 
                 ImGui.Spacing();
                 ImGui.Separator();
                 ImGui.Spacing();
 
-                this.DrawTransitionsEditor(stage, ref changed);
-
-                ImGui.Spacing();
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
-                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Trash, "Delete Stage")) stageToRemove = stage;
-                ImGui.PopStyleColor();
+                this.DrawTransitionsEditor(game, stage, ref changed);
 
                 ImGui.Unindent();
                 ImGui.Spacing();
@@ -80,15 +112,25 @@ public class GameStageEditorComponent {
             ImGui.PopID();
         }
 
-        if (stageToRemove != null) {
-            game.Stages.Remove(stageToRemove);
+        if (stageMoveUp > 0) {
+            (game.Stages[stageMoveUp - 1], game.Stages[stageMoveUp]) =
+                (game.Stages[stageMoveUp], game.Stages[stageMoveUp - 1]);
+            changed = true;
+        }
+        else if (stageMoveDown >= 0 && stageMoveDown < game.Stages.Count - 1) {
+            (game.Stages[stageMoveDown + 1], game.Stages[stageMoveDown]) =
+                (game.Stages[stageMoveDown], game.Stages[stageMoveDown + 1]);
+            changed = true;
+        }
+        else if (stageToRemove >= 0) {
+            game.Stages.RemoveAt(stageToRemove);
             changed = true;
         }
     }
 
     private void DrawStageCoreFields(GameStage stage, ref bool changed) {
         string id = stage.Id;
-        ImGui.SetNextItemWidth(150f);
+        ImGui.SetNextItemWidth(160f);
         if (ImGui.InputTextWithHint("##StageId", this.localization.Translate("games_editor_stage_id"), ref id, 64)) {
             stage.Id = id.Replace(" ", "_").ToLowerInvariant();
             changed = true;
@@ -111,15 +153,15 @@ public class GameStageEditorComponent {
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(this.localization.Translate("games_editor_stage_desc"));
     }
 
-    private void DrawModulesEditor(GameStage stage, ref bool changed) {
+    private void DrawModulesEditor(GameStage stage, int stageIndex, ref bool changed) {
         ImGui.TextDisabled(this.localization.Translate("games_editor_modules"));
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X - 120f);
-        if (ImGui.Button(this.localization.Translate("games_editor_add_module"), new Vector2(120f, 0))) {
+        ImGui.SameLine();
+        if (ImGui.SmallButton($"+ {this.localization.Translate("games_editor_add_module")}")) {
             stage.ActiveModules.Add(new GameModuleConfig { ModuleType = "ChatListener" });
             changed = true;
         }
 
-        GameModuleConfig? moduleToRemove = null;
+        int moduleToRemove = -1;
 
         for (int i = 0; i < stage.ActiveModules.Count; i++) {
             var module = stage.ActiveModules[i];
@@ -129,7 +171,7 @@ public class GameStageEditorComponent {
             ImGui.Separator();
             ImGui.Spacing();
 
-            ImGui.SetNextItemWidth(150f);
+            ImGui.SetNextItemWidth(160f);
             if (ImGui.BeginCombo("##ModuleType", module.ModuleType)) {
                 foreach (var type in this.moduleTypes) {
                     if (ImGui.Selectable(type, module.ModuleType == type)) {
@@ -140,45 +182,46 @@ public class GameStageEditorComponent {
                 ImGui.EndCombo();
             }
 
-            ImGui.SameLine(ImGui.GetContentRegionAvail().X - 30f);
+            ImGui.SameLine();
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button(FontAwesomeIcon.Trash.ToIconString())) moduleToRemove = module;
+            if (ImGui.SmallButton(FontAwesomeIcon.Trash.ToIconString())) moduleToRemove = i;
             ImGui.PopFont();
             ImGui.PopStyleColor();
 
             ImGui.Indent();
-            this.DrawDictionaryEditor("Parameters", module.Parameters, ref changed);
-            this.DrawStringListEditor(this.localization.Translate("games_editor_conditions"), module.ConditionExpressions, ref changed);
-
-            this.DrawActionsListEditor(this.localization.Translate("games_editor_actions"), module.OnTriggerActions, ref changed);
-
+            this.DrawDictionaryEditor("Parameters", $"mod_{stageIndex}_{i}", module.Parameters, ref changed);
+            this.DrawStringListEditor(this.localization.Translate("games_editor_conditions"), $"cond_{stageIndex}_{i}", module.ConditionExpressions, ref changed);
+            this.DrawActionsListEditor(this.localization.Translate("games_editor_actions"), $"modact_{stageIndex}_{i}", module.OnTriggerActions, ref changed);
             ImGui.Unindent();
 
             ImGui.PopID();
         }
 
-        if (moduleToRemove != null) {
-            stage.ActiveModules.Remove(moduleToRemove);
+        if (moduleToRemove >= 0) {
+            stage.ActiveModules.RemoveAt(moduleToRemove);
             changed = true;
         }
     }
 
-    private void DrawActionsListEditor(string label, System.Collections.Generic.IList<GameActionConfig> actions, ref bool changed) {
+    private void DrawActionsListEditor(string label, string scopeId, IList<GameActionConfig> actions, ref bool changed) {
         ImGui.TextDisabled(label);
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X - 100f);
-        if (ImGui.Button($"{this.localization.Translate("games_editor_add_action")}##{label}", new Vector2(100f, 0))) {
+        ImGui.SameLine();
+        if (ImGui.SmallButton($"+ {this.localization.Translate("games_editor_add_action")}##{scopeId}")) {
             actions.Add(new GameActionConfig { ActionType = "BroadcastMessage" });
             changed = true;
         }
 
-        GameActionConfig? actionToRemove = null;
+        int actionToRemove = -1;
+        int actionMoveUp = -1;
+        int actionMoveDown = -1;
 
         for (int i = 0; i < actions.Count; i++) {
             var action = actions[i];
-            ImGui.PushID($"Action_{label}_{i}");
+            ImGui.PushID($"Action_{scopeId}_{i}");
 
-            ImGui.SetNextItemWidth(150f);
+            ImGui.Spacing();
+            ImGui.SetNextItemWidth(185f);
             if (ImGui.BeginCombo("##ActionType", action.ActionType)) {
                 foreach (var type in this.actionTypes) {
                     if (ImGui.Selectable(type, action.ActionType == type)) {
@@ -194,7 +237,7 @@ public class GameStageEditorComponent {
                 string currentAudience = action.Parameters.TryGetValue("Audience", out var aud) && !string.IsNullOrWhiteSpace(aud)
                     ? aud
                     : nameof(MessageAudience.Public);
-                ImGui.SetNextItemWidth(130f);
+                ImGui.SetNextItemWidth(135f);
                 if (ImGui.BeginCombo($"##Audience_{i}", currentAudience)) {
                     foreach (MessageAudience audVal in Enum.GetValues(typeof(MessageAudience))) {
                         string audName = audVal.ToString();
@@ -209,39 +252,62 @@ public class GameStageEditorComponent {
             }
 
             ImGui.SameLine();
-            this.DrawDictionaryEditor($"Params##Act_{i}", action.Parameters, ref changed, true);
+            ImGui.PushFont(UiBuilder.IconFont);
+            ImGui.BeginDisabled(i == 0);
+            if (ImGui.SmallButton($"{FontAwesomeIcon.ArrowUp.ToIconString()}##ActUp")) actionMoveUp = i;
+            ImGui.EndDisabled();
+
+            ImGui.SameLine();
+            ImGui.BeginDisabled(i == actions.Count - 1);
+            if (ImGui.SmallButton($"{FontAwesomeIcon.ArrowDown.ToIconString()}##ActDown")) actionMoveDown = i;
+            ImGui.EndDisabled();
 
             ImGui.SameLine();
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
-            ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button(FontAwesomeIcon.Trash.ToIconString())) actionToRemove = action;
-            ImGui.PopFont();
+            if (ImGui.SmallButton($"{FontAwesomeIcon.Trash.ToIconString()}##ActDel")) actionToRemove = i;
             ImGui.PopStyleColor();
+            ImGui.PopFont();
+
+            ImGui.Indent();
+            this.DrawDictionaryEditor("Params", $"act_{scopeId}_{i}", action.Parameters, ref changed, compact: true);
+            ImGui.Unindent();
 
             ImGui.PopID();
         }
 
-        if (actionToRemove != null) {
-            actions.Remove(actionToRemove);
+        if (actionMoveUp > 0) {
+            (actions[actionMoveUp - 1], actions[actionMoveUp]) =
+                (actions[actionMoveUp], actions[actionMoveUp - 1]);
+            changed = true;
+        }
+        else if (actionMoveDown >= 0 && actionMoveDown < actions.Count - 1) {
+            (actions[actionMoveDown + 1], actions[actionMoveDown]) =
+                (actions[actionMoveDown], actions[actionMoveDown + 1]);
+            changed = true;
+        }
+        else if (actionToRemove >= 0) {
+            actions.RemoveAt(actionToRemove);
             changed = true;
         }
     }
 
-    private void DrawTransitionsEditor(GameStage stage, ref bool changed) {
+    private void DrawTransitionsEditor(GameDefinition game, GameStage stage, ref bool changed) {
         ImGui.TextDisabled(this.localization.Translate("games_editor_transitions"));
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X - 120f);
-        if (ImGui.Button(this.localization.Translate("games_editor_add_transition"), new Vector2(120f, 0))) {
+        ImGui.SameLine();
+        if (ImGui.SmallButton($"+ {this.localization.Translate("games_editor_add_transition")}")) {
             stage.Transitions.Add(new GameTransition());
             changed = true;
         }
 
-        GameTransition? transitionToRemove = null;
+        int transitionToRemove = -1;
+        int transitionMoveUp = -1;
+        int transitionMoveDown = -1;
 
         for (int i = 0; i < stage.Transitions.Count; i++) {
             var transition = stage.Transitions[i];
             ImGui.PushID($"Trans_{i}");
 
-            ImGui.SetNextItemWidth(100f);
+            ImGui.SetNextItemWidth(95f);
             if (ImGui.BeginCombo("##TriggerType", transition.TriggerType)) {
                 foreach (var type in this.triggerTypes) {
                     if (ImGui.Selectable(type, transition.TriggerType == type)) {
@@ -252,58 +318,100 @@ public class GameStageEditorComponent {
                 ImGui.EndCombo();
             }
 
+            // Target stage selector combo (lists all existing stages + preserves custom IDs)
             ImGui.SameLine();
-            string target = transition.TargetStageId;
-            ImGui.SetNextItemWidth(120f);
-            if (ImGui.InputTextWithHint("##Target", this.localization.Translate("games_editor_transition_target"), ref target, 64)) {
-                transition.TargetStageId = target;
-                changed = true;
+            var matchedTarget = game.Stages.FirstOrDefault(s => s.Id.Equals(transition.TargetStageId, StringComparison.OrdinalIgnoreCase));
+            bool targetMissing = !string.IsNullOrWhiteSpace(transition.TargetStageId) && matchedTarget == null;
+            string targetPreview = matchedTarget != null
+                ? $"{matchedTarget.Name} ({matchedTarget.Id})"
+                : (string.IsNullOrWhiteSpace(transition.TargetStageId)
+                    ? this.localization.Translate("games_editor_transition_target")
+                    : transition.TargetStageId);
+
+            if (targetMissing) ImGui.PushStyleColor(ImGuiCol.Text, ColorRed);
+            ImGui.SetNextItemWidth(175f);
+            if (ImGui.BeginCombo("##TargetCombo", targetPreview)) {
+                for (int s = 0; s < game.Stages.Count; s++) {
+                    var candidate = game.Stages[s];
+                    bool isSel = candidate.Id.Equals(transition.TargetStageId, StringComparison.OrdinalIgnoreCase);
+                    if (ImGui.Selectable($"{candidate.Name} ({candidate.Id})##TargetOpt_{s}", isSel)) {
+                        transition.TargetStageId = candidate.Id;
+                        changed = true;
+                    }
+                }
+                ImGui.EndCombo();
+            }
+            if (targetMissing) {
+                ImGui.PopStyleColor();
+                if (ImGui.IsItemHovered()) {
+                    ImGui.SetTooltip(this.localization.Translate("games_editor_transition_missing_target", transition.TargetStageId));
+                }
             }
 
             ImGui.SameLine();
             string cond = transition.ConditionExpression;
-            ImGui.SetNextItemWidth(180f);
-            if (ImGui.InputTextWithHint("##Cond", "Condition", ref cond, 128)) {
+            ImGui.SetNextItemWidth(160f);
+            if (ImGui.InputTextWithHint("##Cond", "Condition", ref cond, 256)) {
                 transition.ConditionExpression = cond;
                 changed = true;
             }
 
             ImGui.SameLine();
-            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button(FontAwesomeIcon.Trash.ToIconString())) transitionToRemove = transition;
-            ImGui.PopFont();
+            ImGui.BeginDisabled(i == 0);
+            if (ImGui.SmallButton($"{FontAwesomeIcon.ArrowUp.ToIconString()}##TrUp")) transitionMoveUp = i;
+            ImGui.EndDisabled();
+
+            ImGui.SameLine();
+            ImGui.BeginDisabled(i == stage.Transitions.Count - 1);
+            if (ImGui.SmallButton($"{FontAwesomeIcon.ArrowDown.ToIconString()}##TrDown")) transitionMoveDown = i;
+            ImGui.EndDisabled();
+
+            ImGui.SameLine();
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
+            if (ImGui.SmallButton($"{FontAwesomeIcon.Trash.ToIconString()}##TrDel")) transitionToRemove = i;
             ImGui.PopStyleColor();
+            ImGui.PopFont();
 
             ImGui.PopID();
         }
 
-        if (transitionToRemove != null) {
-            stage.Transitions.Remove(transitionToRemove);
+        if (transitionMoveUp > 0) {
+            (stage.Transitions[transitionMoveUp - 1], stage.Transitions[transitionMoveUp]) =
+                (stage.Transitions[transitionMoveUp], stage.Transitions[transitionMoveUp - 1]);
+            changed = true;
+        }
+        else if (transitionMoveDown >= 0 && transitionMoveDown < stage.Transitions.Count - 1) {
+            (stage.Transitions[transitionMoveDown + 1], stage.Transitions[transitionMoveDown]) =
+                (stage.Transitions[transitionMoveDown], stage.Transitions[transitionMoveDown + 1]);
+            changed = true;
+        }
+        else if (transitionToRemove >= 0) {
+            stage.Transitions.RemoveAt(transitionToRemove);
             changed = true;
         }
     }
 
-    private void DrawStringListEditor(string title, System.Collections.Generic.List<string> list, ref bool changed) {
+    private void DrawStringListEditor(string title, string scopeId, List<string> list, ref bool changed) {
         ImGui.TextDisabled(title);
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X - 30f);
-        if (ImGui.Button($"+##add_{title}")) {
-            list.Add("");
+        ImGui.SameLine();
+        if (ImGui.SmallButton($"+##add_{scopeId}")) {
+            list.Add(string.Empty);
             changed = true;
         }
 
         int indexToRemove = -1;
         for (int i = 0; i < list.Count; i++) {
             string val = list[i];
-            ImGui.SetNextItemWidth(-40f);
-            if (ImGui.InputText($"##str_{title}_{i}", ref val, 128)) {
+            ImGui.SetNextItemWidth(-36f);
+            if (ImGui.InputText($"##str_{scopeId}_{i}", ref val, 256)) {
                 list[i] = val;
                 changed = true;
             }
             ImGui.SameLine();
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"-##del_{title}_{i}")) indexToRemove = i;
+            if (ImGui.SmallButton($"{FontAwesomeIcon.Trash.ToIconString()}##del_{scopeId}_{i}")) indexToRemove = i;
             ImGui.PopFont();
             ImGui.PopStyleColor();
         }
@@ -314,45 +422,58 @@ public class GameStageEditorComponent {
         }
     }
 
-    private void DrawDictionaryEditor(string title, System.Collections.Generic.Dictionary<string, string> dict, ref bool changed, bool compact = false) {
-        if (!compact) ImGui.TextDisabled(title);
+    private void DrawDictionaryEditor(string title, string scopeId, Dictionary<string, string> dict, ref bool changed, bool compact = false) {
+        if (!compact) {
+            ImGui.TextDisabled(title);
+            ImGui.SameLine();
+        }
 
-        if (ImGui.Button($"+##add_{title}")) {
-            dict[$"key_{dict.Count}"] = "";
+        if (ImGui.SmallButton($"+ {title}##add_{scopeId}")) {
+            int idx = dict.Count;
+            while (dict.ContainsKey($"key_{idx}")) idx++;
+            dict[$"key_{idx}"] = string.Empty;
             changed = true;
         }
+
+        if (dict.Count == 0) return;
 
         string? keyToRemove = null;
         var keys = dict.Keys.ToList();
 
         for (int i = 0; i < keys.Count; i++) {
-            var key = keys[i];
-            var val = dict[key];
+            string key = keys[i];
+            string val = dict[key];
+            string editId = $"{scopeId}_{key}";
+            string editKey = this.pendingKeyEdits.TryGetValue(editId, out var buffered) ? buffered : key;
 
-            if (!compact) ImGui.Dummy(new Vector2(10f, 0));
-            ImGui.SameLine();
-
-            string newKey = key;
-            ImGui.SetNextItemWidth(100f);
-            if (ImGui.InputText($"##k_{title}_{i}", ref newKey, 64)) {
-                if (newKey != key && !string.IsNullOrWhiteSpace(newKey) && !dict.ContainsKey(newKey)) {
+            ImGui.SetNextItemWidth(130f);
+            bool enterPressed = ImGui.InputText($"##k_{scopeId}_{i}", ref editKey, 64, ImGuiInputTextFlags.EnterReturnsTrue);
+            if (ImGui.IsItemEdited()) {
+                this.pendingKeyEdits[editId] = editKey;
+            }
+            if (enterPressed || ImGui.IsItemDeactivatedAfterEdit()) {
+                this.pendingKeyEdits.Remove(editId);
+                string trimmed = editKey.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed) && !trimmed.Equals(key, StringComparison.OrdinalIgnoreCase) && !dict.ContainsKey(trimmed)) {
                     dict.Remove(key);
-                    dict[newKey] = val;
+                    dict[trimmed] = val;
                     changed = true;
+                    continue;
                 }
             }
 
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(compact ? 150f : -40f);
-            if (ImGui.InputText($"##v_{title}_{i}", ref val, 256)) {
-                dict[keys[i]] = val;
+            int maxLen = key.StartsWith("Message", StringComparison.OrdinalIgnoreCase) ? 1024 : 512;
+            ImGui.SetNextItemWidth(-36f);
+            if (ImGui.InputText($"##v_{scopeId}_{i}", ref val, maxLen)) {
+                dict[key] = val;
                 changed = true;
             }
 
             ImGui.SameLine();
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.8f, 0.2f, 0.2f, 1.0f));
             ImGui.PushFont(UiBuilder.IconFont);
-            if (ImGui.Button($"-##del_{title}_{i}")) keyToRemove = keys[i];
+            if (ImGui.SmallButton($"{FontAwesomeIcon.Trash.ToIconString()}##del_{scopeId}_{i}")) keyToRemove = key;
             ImGui.PopFont();
             ImGui.PopStyleColor();
         }
@@ -363,11 +484,33 @@ public class GameStageEditorComponent {
         }
     }
 
+    private static string GenerateUniqueStageId(List<GameStage> stages) {
+        var existing = new HashSet<string>(stages.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
+        int idx = stages.Count + 1;
+        while (existing.Contains($"stage_{idx}")) idx++;
+        return $"stage_{idx}";
+    }
+
+    private static bool HasDuplicateOrEmptyStageIds(List<GameStage> stages) {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < stages.Count; i++) {
+            if (string.IsNullOrWhiteSpace(stages[i].Id) || !seen.Add(stages[i].Id)) return true;
+        }
+        return false;
+    }
+
     private static bool SupportsAudienceParameter(string actionType) {
         return actionType.Equals("BroadcastMessage", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("BroadcastScores", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("BroadcastPayouts", StringComparison.OrdinalIgnoreCase) ||
                actionType.Equals("PlaceBet", StringComparison.OrdinalIgnoreCase) ||
                actionType.Equals("ResolveSlots777", StringComparison.OrdinalIgnoreCase) ||
                actionType.Equals("ResolveCasinoBlackjack", StringComparison.OrdinalIgnoreCase) ||
-               actionType.Equals("ResolveDicePoker", StringComparison.OrdinalIgnoreCase);
+               actionType.Equals("ResolveDicePoker", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("ResolveRoulette", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("ResolveDarts", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("InitChocoboDerby", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("AdvanceChocoboDerby", StringComparison.OrdinalIgnoreCase) ||
+               actionType.Equals("ChocoboDerbyStandings", StringComparison.OrdinalIgnoreCase);
     }
 }
