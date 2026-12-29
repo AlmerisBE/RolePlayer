@@ -29,15 +29,32 @@ public class PlaceBetHandler : IGameActionHandler {
         bool replaceExisting = GetBoolParam(action, "ReplaceExisting", false);
         bool autoRegister = GetBoolParam(action, "AutoRegisterParticipant", true);
 
-        long defaultAmount = this.ResolveOptionalBound(action, "DefaultAmount", context, executionService, 100L);
+        long defaultAmount = this.ResolveOptionalBound(action, "DefaultAmount", context, executionService, 0L);
         long minBet = this.ResolveOptionalBound(action, "MinBet", context, executionService, 1L);
         long maxBet = this.ResolveOptionalBound(action, "MaxBet", context, executionService, 999_999_999_999L);
+
+        bool usesDefaultArgTokens = !action.Parameters.ContainsKey("AmountSource") && !action.Parameters.ContainsKey("TargetSource");
+        if (usesDefaultArgTokens && context.CurrentEvent is ChatGameEvent chatEvt) {
+            int maxExpectedArgs = requireTarget ? 2 : 1;
+            if (chatEvt.Arguments.Count > maxExpectedArgs) {
+                this.BroadcastOptionalMessage(action, "InvalidSyntaxMessage", context, executionService, audience, sender, sourceChannel);
+                return;
+            }
+        }
 
         string rawArg1 = this.ResolveTokenOrDefault(action, "AmountSource", "{Event.Arg1}", context, executionService);
         string rawArg2 = this.ResolveTokenOrDefault(action, "TargetSource", "{Event.Arg2}", context, executionService);
 
         if (!this.TryResolveAmountAndTarget(rawArg1, rawArg2, requireTarget, defaultAmount, out long amount, out string targetOption)) {
             this.BroadcastOptionalMessage(action, "InvalidSyntaxMessage", context, executionService, audience, sender, sourceChannel);
+            return;
+        }
+
+        if (requireTarget && !this.IsTargetValid(action, targetOption, context, executionService)) {
+            string invalidTargetKey = action.Parameters.ContainsKey("InvalidTargetMessage")
+                ? "InvalidTargetMessage"
+                : "InvalidSyntaxMessage";
+            this.BroadcastOptionalMessage(action, invalidTargetKey, context, executionService, audience, sender, sourceChannel);
             return;
         }
 
@@ -69,6 +86,14 @@ public class PlaceBetHandler : IGameActionHandler {
             });
         }
 
+        if (action.Parameters.TryGetValue("OnSuccessVar", out var onSuccessVar) && !string.IsNullOrWhiteSpace(onSuccessVar)) {
+            string varKey = executionService.FormatString(onSuccessVar, context).Trim();
+            string rawVal = action.Parameters.TryGetValue("OnSuccessValue", out var osv) ? osv : "{Event.Sender}";
+            if (!string.IsNullOrEmpty(varKey)) {
+                context.Variables[varKey] = executionService.FormatString(rawVal, context);
+            }
+        }
+
         if (autoRegister && !context.Participants.Contains(sender, StringComparer.OrdinalIgnoreCase)) {
             context.Participants.Add(sender);
             executionService.RequestParticipantsChange();
@@ -82,6 +107,71 @@ public class PlaceBetHandler : IGameActionHandler {
                 .Replace("{Bet.Target}", targetOption, StringComparison.OrdinalIgnoreCase);
             executionService.RequestBroadcast(msg, audience, sender, sourceChannel);
         }
+    }
+
+    private bool IsTargetValid(
+        GameActionConfig action,
+        string targetOption,
+        GameSessionContext context,
+        IGameActionExecutionService executionService) {
+
+        if (string.IsNullOrWhiteSpace(targetOption)) return false;
+
+        if (action.Parameters.TryGetValue("TargetValidator", out var rawValidator) && !string.IsNullOrWhiteSpace(rawValidator)) {
+            string validator = executionService.FormatString(rawValidator, context).Trim();
+            if (validator.Equals("Roulette", StringComparison.OrdinalIgnoreCase)) {
+                return ResolveRouletteHandler.IsValidOption(targetOption);
+            }
+
+            if (validator.Equals("DerbyLane", StringComparison.OrdinalIgnoreCase)) {
+                return IsValidDerbyLane(targetOption, context);
+            }
+        }
+
+        if (action.Parameters.TryGetValue("AllowedTargets", out var rawAllowed) && !string.IsNullOrWhiteSpace(rawAllowed)) {
+            string formatted = executionService.FormatString(rawAllowed, context);
+            var allowed = formatted.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string trimmedTarget = targetOption.Trim();
+            for (int i = 0; i < allowed.Length; i++) {
+                if (allowed[i].Equals(trimmedTarget, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsValidDerbyLane(string targetOption, GameSessionContext context) {
+        string trimmed = targetOption.Trim();
+        int laneCount = ReadDerbyLaneCount(context);
+
+        string numericPart = trimmed.StartsWith('#') ? trimmed.Substring(1) : trimmed;
+        if (int.TryParse(numericPart, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int laneNum)) {
+            return laneNum >= 1 && laneNum <= laneCount;
+        }
+
+        if (context.Variables.TryGetValue("__derby_names", out var namesObj) && namesObj is Dictionary<int, string> names) {
+            foreach (var racerName in names.Values) {
+                if (racerName.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int ReadDerbyLaneCount(GameSessionContext context) {
+        if (context.Variables.TryGetValue("__derby_positions", out var posObj) && posObj is Dictionary<int, int> positions && positions.Count > 0) {
+            return positions.Count;
+        }
+
+        foreach (string key in new[] { "derby_lane_count", "lane_count" }) {
+            if (!context.Variables.TryGetValue(key, out var val) || val == null) continue;
+            if (val is int i && i >= 2) return Math.Clamp(i, 2, 8);
+            if (val is long l && l >= 2) return Math.Clamp((int)l, 2, 8);
+            if (int.TryParse(val.ToString(), out int parsed) && parsed >= 2) return Math.Clamp(parsed, 2, 8);
+        }
+
+        return 4;
     }
 
     private static void RemoveOtherTargetBets(List<PlayerBet> activeBets, string sender, string keptTarget) {
@@ -105,15 +195,15 @@ public class PlaceBetHandler : IGameActionHandler {
         string clean2 = arg2.Trim();
 
         if (!requireTarget) {
+            if (!string.IsNullOrEmpty(clean2)) return false;
+
             if (string.IsNullOrEmpty(clean1)) {
                 if (defaultAmount <= 0) return false;
                 amount = defaultAmount;
                 return true;
             }
 
-            if (!this.amountParser.TryParse(clean1, out amount)) return false;
-            if (!string.IsNullOrEmpty(clean2)) targetOption = clean2;
-            return true;
+            return this.amountParser.TryParse(clean1, out amount);
         }
 
         if (string.IsNullOrEmpty(clean1) && string.IsNullOrEmpty(clean2)) return false;

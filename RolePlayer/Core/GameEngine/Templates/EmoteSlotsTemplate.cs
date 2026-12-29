@@ -201,17 +201,12 @@ public class EmoteSlotsTemplate : IDefaultGameTemplate {
                         { "DefaultAmount", "{Var.default_stake}" },
                         { "MinBet", "{Var.min_bet}" },
                         { "ReplaceExisting", "true" },
+                        { "OnSuccessVar", "slots_active_player" },
+                        { "OnSuccessValue", "{Event.Sender}" },
                         { "Audience", "PrivateToSender" },
                         { "ConfirmMessage", "[Slots 777] {Event.Sender} stake set to {Bet.Amount}g per spin! Pull the lever emote now!" },
                         { "InvalidSyntaxMessage", "[Slots 777] Invalid stake. Use !bet <amount> (e.g. !bet 25k)." },
                         { "OutOfBoundsMessage", "[Slots 777] Minimum stake is {Var.min_bet}g." }
-                    }
-                },
-                new GameActionConfig {
-                    ActionType = "SetVariable",
-                    Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
-                        { "TargetVar", "slots_active_player" },
-                        { "Value", "{Event.Sender}" }
                     }
                 }
             }

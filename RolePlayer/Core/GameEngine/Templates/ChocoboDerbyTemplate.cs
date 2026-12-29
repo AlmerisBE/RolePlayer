@@ -102,10 +102,12 @@ public class ChocoboDerbyTemplate : IDefaultGameTemplate {
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "RequireTarget", "true" },
                                         { "AllowMultipleTargets", "true" },
+                                        { "TargetValidator", "DerbyLane" },
                                         { "MinBet", "{Var.min_bet}" },
                                         { "Audience", "PrivateToSender" },
                                         { "ConfirmMessage", "[Chocobo Derby] {Event.Sender} wagers {Bet.Amount}g on #{Bet.Target}!" },
                                         { "InvalidSyntaxMessage", "[Chocobo Derby] Invalid bet. Use !bet <amount> <1..{Var.lane_count}>." },
+                                        { "InvalidTargetMessage", "[Chocobo Derby] Invalid racer. Choose a lane from 1 to {Var.lane_count}." },
                                         { "OutOfBoundsMessage", "[Chocobo Derby] Bet must be at least {Var.min_bet}g." }
                                     }
                                 }

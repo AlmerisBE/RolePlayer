@@ -62,7 +62,16 @@ public class CasinoEventRouter {
             if (cmd.Length > 1 && cmd[0] == '!') {
                 string candidateAlias = cmd.Substring(1);
                 var prefixedTable = FindTableByAlias(activeTables, candidateAlias);
-                if (prefixedTable != null && !string.IsNullOrWhiteSpace(chatEvent.RawArguments)) {
+                if (prefixedTable != null) {
+                    if (string.IsNullOrWhiteSpace(chatEvent.RawArguments)) {
+                        return new CasinoRouteDecision {
+                            Kind = CasinoRouteOutcomeKind.GlobalCommand,
+                            GlobalCommand = "!help",
+                            GlobalArgument = prefixedTable.Alias,
+                            EffectiveEvent = chatEvent
+                        };
+                    }
+
                     string rewrittenMessage = RewritePrefixedCommand(chatEvent.RawArguments);
                     var rewrittenEvent = new ChatGameEvent {
                         Sender = chatEvent.Sender,

@@ -32,8 +32,21 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
         int trackLength = this.GetIntParam(action, "TrackLength", 10, context, executionService, 4, 25);
         int stepSize = this.GetIntParam(action, "StepSize", 1, context, executionService, 1, 10);
 
+        string prefix = action.Parameters.TryGetValue("ResultPrefix", out var pfx) && !string.IsNullOrWhiteSpace(pfx)
+            ? pfx.Trim()
+            : "[Chocobo Derby]";
+
         int targetLane = this.ResolveTargetLane(action, context, executionService, laneCount);
-        if (targetLane < 1 || targetLane > laneCount) return;
+        if (targetLane < 1 || targetLane > laneCount) {
+            if (action.Parameters.ContainsKey("LaneSource") && context.CurrentEvent is ChatGameEvent stepChat) {
+                executionService.RequestBroadcast(
+                    $"{prefix} Invalid lane. Use !step <1..{laneCount}>.",
+                    MessageAudience.PrivateToSender,
+                    stepChat.Sender,
+                    stepChat.Channel);
+            }
+            return;
+        }
 
         positions.TryGetValue(targetLane, out int currentPos);
         int nextPos = Math.Min(trackLength, currentPos + stepSize);
@@ -44,10 +57,6 @@ public class AdvanceChocoboDerbyHandler : IGameActionHandler {
 
         string racerName = names.TryGetValue(targetLane, out var n) ? n : $"Racer #{targetLane}";
         string bar = BuildTrackBar(nextPos, trackLength);
-
-        string prefix = action.Parameters.TryGetValue("ResultPrefix", out var pfx) && !string.IsNullOrWhiteSpace(pfx)
-            ? pfx.Trim()
-            : "[Chocobo Derby]";
 
         if (nextPos < trackLength) {
             executionService.RequestBroadcast($"{prefix} #{targetLane} {racerName} advances: {bar} ({nextPos}/{trackLength})");

@@ -67,11 +67,13 @@ public class EorzeanRouletteTemplate : IDefaultGameTemplate {
                                     Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                                         { "RequireTarget", "true" },
                                         { "AllowMultipleTargets", "true" },
+                                        { "TargetValidator", "Roulette" },
                                         { "MinBet", "{Var.min_bet}" },
                                         { "MaxBet", "{Var.max_bet}" },
                                         { "Audience", "PrivateToSender" },
                                         { "ConfirmMessage", "[Roulette] {Event.Sender} bets {Bet.Amount}g on {Bet.Target}." },
-                                        { "InvalidSyntaxMessage", "[Roulette] Invalid bet. Use !bet <amount> <red|black|even|odd|0-36>." },
+                                        { "InvalidSyntaxMessage", "[Roulette] Invalid bet. Use !bet <amount> <red|black|even|odd|1-18|19-36|1st12|2nd12|3rd12|col1-3|0-36>." },
+                                        { "InvalidTargetMessage", "[Roulette] Unknown target. Valid targets: red/rouge, black/noir, even/pair, odd/impair, 1-18, 19-36, 1st12/2nd12/3rd12, col1/col2/col3, or 0-36." },
                                         { "OutOfBoundsMessage", "[Roulette] Bet must be between {Var.min_bet}g and {Var.max_bet}g." }
                                     }
                                 }

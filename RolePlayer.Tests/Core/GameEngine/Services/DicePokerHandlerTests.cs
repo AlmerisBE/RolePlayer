@@ -143,4 +143,37 @@ public class DicePokerHandlerTests {
         Assert.Equal(0L, context.LastRoundPayouts.First(p => p.PlayerName == "Bob").TotalPayout);
         Assert.Contains("Alice (6 High)", broadcasts.Last());
     }
+
+    [Fact]
+    public void ResolveDicePoker_InvalidRerollDoesNotLockHandAndCommaSeparatedSlotsWork() {
+        var exec = CreateExecutionService(out var broadcasts);
+        var context = new GameSessionContext();
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet 10k" };
+        exec.Execute(new GameActionConfig { ActionType = "PlaceBet", Parameters = new Dictionary<string, string> { { "RequireTarget", "false" } } }, context);
+        exec.Execute(new GameActionConfig { ActionType = "ResolveDicePoker", Parameters = new Dictionary<string, string> { { "Mode", "InitRound" }, { "HandSize", "5" } } }, context);
+
+        var rollAction = new GameActionConfig { ActionType = "ResolveDicePoker", Parameters = new Dictionary<string, string> { { "Mode", "RollDice" }, { "DiceSides", "6" }, { "HandSize", "5" } } };
+        foreach (int r in new[] { 1, 2, 3, 5, 6 }) {
+            context.CurrentEvent = new DiceRollGameEvent { Sender = "Alice", Roll = r, MaxRoll = 6 };
+            exec.Execute(rollAction, context);
+        }
+
+        var rerollAction = new GameActionConfig { ActionType = "ResolveDicePoker", Parameters = new Dictionary<string, string> { { "Mode", "RequestReroll" }, { "HandSize", "5" } } };
+
+        // Empty, non-numeric, and out-of-range !reroll are rejected WITHOUT locking the hand
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!reroll" };
+        exec.Execute(rerollAction, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!reroll abc" };
+        exec.Execute(rerollAction, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!reroll 1 7" };
+        exec.Execute(rerollAction, context);
+        Assert.Equal(false, context.Variables["poker_all_ready"]);
+        Assert.Contains("Invalid slot '7'", broadcasts.Last());
+
+        // Comma-separated valid slots work afterwards because hand was NOT locked
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!reroll 1,2" };
+        exec.Execute(rerollAction, context);
+        Assert.Contains("rerolling slot(s) [1, 2]", broadcasts.Last());
+    }
 }

@@ -136,6 +136,29 @@ public class ResolveRouletteHandler : IGameActionHandler {
             : fallback;
     }
 
+    public static bool IsValidOption(string targetOption) {
+        string option = NormalizeOption(targetOption);
+        if (string.IsNullOrEmpty(option)) return false;
+
+        if (int.TryParse(option, NumberStyles.Integer, CultureInfo.InvariantCulture, out int straightNumber))
+            return straightNumber >= 0 && straightNumber <= 36;
+
+        return option is
+            "zero" or "green" or "vert" or
+            "red" or "rouge" or "r" or
+            "black" or "noir" or "b" or
+            "even" or "pair" or
+            "odd" or "impair" or
+            "low" or "manque" or "1-18" or
+            "high" or "passe" or "19-36" or
+            "1st12" or "1-12" or
+            "2nd12" or "13-24" or
+            "3rd12" or "25-36" or
+            "col1" or "c1" or
+            "col2" or "c2" or
+            "col3" or "c3";
+    }
+
     private static bool IsBetWinning(string targetOption, int pocket, string pocketColor) {
         string option = NormalizeOption(targetOption);
         if (string.IsNullOrEmpty(option)) return false;

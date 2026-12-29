@@ -177,22 +177,34 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         string playerName = chatEvent.Sender;
         if (string.IsNullOrWhiteSpace(playerName)) return;
 
-        if (!hands.TryGetValue(playerName, out var hand) || hand.Dice.Count != handSize || hand.IsDone) return;
-
-        var queue = new Queue<int>();
-        foreach (string arg in chatEvent.Arguments) {
-            if (!int.TryParse(arg.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int oneBasedIdx)) continue;
-            int zeroBased = oneBasedIdx - 1;
-            if (zeroBased < 0 || zeroBased >= hand.Dice.Count) continue;
-            if (!queue.Contains(zeroBased)) queue.Enqueue(zeroBased);
+        if (!HasActiveBet(context, playerName)) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, you have no active buy-in this round.", audience, playerName, chatEvent.Channel);
+            return;
         }
 
-        if (queue.Count == 0) {
-            hand.IsDone = true;
-            EvaluateHand(hand);
-            context.Variables["poker_all_ready"] = AreAllHandsReady(hands);
-            executionService.RequestBroadcast($"{prefix} {playerName} keeps [{FormatHand(hand.Dice)}] ({hand.HandLabel}).", audience, playerName, chatEvent.Channel);
+        if (!hands.TryGetValue(playerName, out var hand) || hand.Dice.Count != handSize) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, roll all {handSize} dice first before using !reroll.", audience, playerName, chatEvent.Channel);
             return;
+        }
+
+        if (hand.IsDone || hand.IsRerolling) return;
+
+        var tokens = chatEvent.RawArguments.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0) {
+            executionService.RequestBroadcast($"{prefix} Specify dice slots to reroll (e.g. !reroll 1 3 5, values 1..{handSize}) or type !stand.", audience, playerName, chatEvent.Channel);
+            return;
+        }
+
+        var queue = new Queue<int>();
+        foreach (string token in tokens) {
+            if (!int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int oneBasedIdx) ||
+                oneBasedIdx < 1 || oneBasedIdx > hand.Dice.Count) {
+                executionService.RequestBroadcast($"{prefix} Invalid slot '{token}'. Use !reroll with positions 1..{handSize} (e.g. !reroll 1 3 5) or !stand.", audience, playerName, chatEvent.Channel);
+                return;
+            }
+
+            int zeroBased = oneBasedIdx - 1;
+            if (!queue.Contains(zeroBased)) queue.Enqueue(zeroBased);
         }
 
         StoreRerollQueue(context, playerName, queue);
@@ -214,16 +226,29 @@ public class ResolveDicePokerHandler : IGameActionHandler {
         string playerName = context.CurrentEvent?.Sender ?? string.Empty;
         if (string.IsNullOrWhiteSpace(playerName)) return;
 
-        if (!hands.TryGetValue(playerName, out var hand)) return;
-
-        if (hand.Dice.Count > 0) {
-            hand.IsDone = true;
-            hand.IsRerolling = false;
-            hand.ExpectedDrawCount = 0;
-            EvaluateHand(hand);
-            context.Variables["poker_all_ready"] = AreAllHandsReady(hands);
-            executionService.RequestBroadcast($"{prefix} {playerName} stands with [{FormatHand(hand.Dice)}] ({hand.HandLabel}).", audience, playerName, (context.CurrentEvent as ChatGameEvent)?.Channel);
+        var chatEvent = context.CurrentEvent as ChatGameEvent;
+        var sourceChannel = chatEvent?.Channel;
+        if (chatEvent != null && chatEvent.Arguments.Count > 0) {
+            executionService.RequestBroadcast($"{prefix} !stand takes no arguments.", audience, playerName, sourceChannel);
+            return;
         }
+
+        if (!HasActiveBet(context, playerName)) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, you have no active buy-in this round.", audience, playerName, sourceChannel);
+            return;
+        }
+
+        if (!hands.TryGetValue(playerName, out var hand) || hand.Dice.Count == 0) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, roll your dice before standing.", audience, playerName, sourceChannel);
+            return;
+        }
+
+        hand.IsDone = true;
+        hand.IsRerolling = false;
+        hand.ExpectedDrawCount = 0;
+        EvaluateHand(hand);
+        context.Variables["poker_all_ready"] = AreAllHandsReady(hands);
+        executionService.RequestBroadcast($"{prefix} {playerName} stands with [{FormatHand(hand.Dice)}] ({hand.HandLabel}).", audience, playerName, sourceChannel);
     }
 
     private void HandleSettle(

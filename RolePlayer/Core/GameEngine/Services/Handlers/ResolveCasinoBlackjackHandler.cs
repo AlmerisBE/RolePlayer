@@ -115,7 +115,13 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         string playerName = context.CurrentEvent?.Sender ?? string.Empty;
         if (string.IsNullOrWhiteSpace(playerName)) return;
 
-        var sourceChannel = (context.CurrentEvent as ChatGameEvent)?.Channel;
+        var chatEvent = context.CurrentEvent as ChatGameEvent;
+        var sourceChannel = chatEvent?.Channel;
+        if (chatEvent != null && chatEvent.Arguments.Count > 0) {
+            executionService.RequestBroadcast($"{prefix} !double takes no arguments (it doubles your full current bet).", audience, playerName, sourceChannel);
+            return;
+        }
+
         if (!HasActiveBet(context, playerName)) {
             executionService.RequestBroadcast($"{prefix} {playerName}, you have no active bet this round.", audience, playerName, sourceChannel);
             return;
@@ -126,7 +132,20 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
             hands[playerName] = hand;
         }
 
-        if (hand.IsStanding || hand.IsBusted || hand.IsDoubled) return;
+        if (hand.IsBusted) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, you have already busted this round.", audience, playerName, sourceChannel);
+            return;
+        }
+
+        if (hand.IsStanding) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, you are already standing.", audience, playerName, sourceChannel);
+            return;
+        }
+
+        if (hand.IsDoubled) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, you have already doubled down this round.", audience, playerName, sourceChannel);
+            return;
+        }
 
         hand.IsDoubled = true;
         hand.PendingDouble = true;
@@ -215,6 +234,18 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         string playerName = context.CurrentEvent?.Sender ?? string.Empty;
         if (string.IsNullOrWhiteSpace(playerName)) return;
 
+        var chatEvent = context.CurrentEvent as ChatGameEvent;
+        var sourceChannel = chatEvent?.Channel;
+        if (chatEvent != null && chatEvent.Arguments.Count > 0) {
+            executionService.RequestBroadcast($"{prefix} !stand takes no arguments.", audience, playerName, sourceChannel);
+            return;
+        }
+
+        if (!HasActiveBet(context, playerName)) {
+            executionService.RequestBroadcast($"{prefix} {playerName}, you have no active bet this round.", audience, playerName, sourceChannel);
+            return;
+        }
+
         if (!hands.TryGetValue(playerName, out var hand)) {
             hand = new BlackjackHandState { PlayerName = playerName };
             hands[playerName] = hand;
@@ -228,7 +259,7 @@ public class ResolveCasinoBlackjackHandler : IGameActionHandler {
         context.Variables["bj_last_total"] = total;
         context.Variables["bj_all_done"] = AreAllHandsFinished(hands);
 
-        executionService.RequestBroadcast($"{prefix} {playerName} stands at {total} [{FormatCards(hand.Cards)}].", audience, playerName, (context.CurrentEvent as ChatGameEvent)?.Channel);
+        executionService.RequestBroadcast($"{prefix} {playerName} stands at {total} [{FormatCards(hand.Cards)}].", audience, playerName, sourceChannel);
     }
 
     private void HandleDealerDraw(

@@ -266,6 +266,16 @@ public class BlackjackAndDerbyHandlersTests {
         context.CurrentEvent = new DiceRollGameEvent { Sender = "Alice", Roll = 5, MaxRoll = 13 };
         exec.Execute(hitAction, context);
 
+        // !double with unexpected argument is rejected without doubling the bet
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!double 50k" };
+        exec.Execute(doubleAction, context);
+        Assert.Equal(10_000L, context.ActiveBets.First(b => b.PlayerName == "Alice").Amount);
+
+        // !stand without active bet is rejected
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bystander", Message = "!stand" };
+        exec.Execute(new GameActionConfig { ActionType = "ResolveCasinoBlackjack", Parameters = new Dictionary<string, string> { { "Mode", "PlayerStand" } } }, context);
+        Assert.Equal("Alice", context.Variables["bj_last_player"]);
+
         // !double via ChatGameEvent doubles bet and arms PendingDouble
         context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!double" };
         exec.Execute(doubleAction, context);

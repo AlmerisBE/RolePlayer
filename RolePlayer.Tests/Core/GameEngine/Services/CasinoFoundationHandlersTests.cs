@@ -1,4 +1,4 @@
-﻿namespace RolePlayer.Tests.Core.GameEngine.Services;
+namespace RolePlayer.Tests.Core.GameEngine.Services;
 
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -199,5 +199,90 @@ public class CasinoFoundationHandlersTests {
 
         Assert.False(tracker.IsSystemMessage("37"));
         Assert.False(tracker.IsSystemMessage("/random 37"));
+    }
+
+    [Fact]
+    public void PlaceBet_RejectsInvalidSyntaxExtraArgsAndInvalidTargets() {
+        var exec = this.CreateExecutionService(out var broadcasts);
+        var context = new GameSessionContext();
+
+        // 1. Targetless bet (e.g. Blackjack/Slots) rejects unexpected 2nd argument and extra tokens
+        var targetlessBet = new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> {
+                { "RequireTarget", "false" },
+                { "InvalidSyntaxMessage", "SYNTAX_ERR" }
+            }
+        };
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet 10k rouge" };
+        exec.Execute(targetlessBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet 10 000" };
+        exec.Execute(targetlessBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Alice", Message = "!bet" };
+        exec.Execute(targetlessBet, context);
+        Assert.Empty(context.ActiveBets);
+        Assert.Equal(3, broadcasts.Count);
+        Assert.All(broadcasts, m => Assert.Equal("SYNTAX_ERR", m));
+
+        // 2. Roulette TargetValidator rejects unknown targets, extra args, and missing target (no phantom 100g default)
+        broadcasts.Clear();
+        var rouletteBet = new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> {
+                { "RequireTarget", "true" },
+                { "TargetValidator", "Roulette" },
+                { "InvalidSyntaxMessage", "SYNTAX_ERR" },
+                { "InvalidTargetMessage", "TARGET_ERR" }
+            }
+        };
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k banane" };
+        exec.Execute(rouletteBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k 99" };
+        exec.Execute(rouletteBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k red extra" };
+        exec.Execute(rouletteBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10 000 rouge" };
+        exec.Execute(rouletteBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k" };
+        exec.Execute(rouletteBet, context);
+        Assert.Empty(context.ActiveBets);
+        Assert.Equal("TARGET_ERR", broadcasts[0]);
+        Assert.Equal("TARGET_ERR", broadcasts[1]);
+        Assert.Equal("SYNTAX_ERR", broadcasts[2]);
+        Assert.Equal("SYNTAX_ERR", broadcasts[3]);
+        Assert.Equal("SYNTAX_ERR", broadcasts[4]);
+
+        // Valid Roulette bet succeeds
+        context.CurrentEvent = new ChatGameEvent { Sender = "Bob", Message = "!bet 10k vert" };
+        exec.Execute(rouletteBet, context);
+        Assert.Single(context.ActiveBets);
+        Assert.Equal("vert", context.ActiveBets[0].TargetOption);
+
+        // 3. DerbyLane TargetValidator rejects out-of-range lanes and accepts 1..lane_count
+        context.ActiveBets.Clear();
+        context.Variables["lane_count"] = 4;
+        var derbyBet = new GameActionConfig {
+            ActionType = "PlaceBet",
+            Parameters = new Dictionary<string, string> {
+                { "RequireTarget", "true" },
+                { "TargetValidator", "DerbyLane" },
+                { "InvalidTargetMessage", "LANE_ERR" }
+            }
+        };
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Claire", Message = "!bet 10k 9" };
+        exec.Execute(derbyBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Claire", Message = "!bet 10k 0" };
+        exec.Execute(derbyBet, context);
+        context.CurrentEvent = new ChatGameEvent { Sender = "Claire", Message = "!bet 10k cheval" };
+        exec.Execute(derbyBet, context);
+        Assert.Empty(context.ActiveBets);
+
+        context.CurrentEvent = new ChatGameEvent { Sender = "Claire", Message = "!bet 10k 3" };
+        exec.Execute(derbyBet, context);
+        Assert.Single(context.ActiveBets);
+        Assert.Equal("3", context.ActiveBets[0].TargetOption);
     }
 }

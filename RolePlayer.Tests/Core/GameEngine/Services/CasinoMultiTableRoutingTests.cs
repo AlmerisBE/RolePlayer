@@ -144,6 +144,17 @@ public class CasinoMultiTableRoutingTests {
         Assert.Single(rouletteTable.Engine.ActiveBets);
         Assert.Equal(25_000L, rouletteTable.Engine.ActiveBets[0].Amount);
         Assert.Equal("red", rouletteTable.Engine.ActiveBets[0].TargetOption);
+
+        // 5. Bare !<alias> with no command sends that table's !help instead of being silently ignored
+        watcher.EventFired += Raise.Event<Action<GameEvent>>(new ChatGameEvent {
+            Sender = "Visitor@Phoenix",
+            Channel = GameChatChannel.Say,
+            Message = "!roulette"
+        });
+        broadcaster.Received(1).SendTell(
+            "Visitor@Phoenix",
+            Arg.Is<string>(m => m.Contains("[Roulette]")),
+            GameChatChannel.Say);
     }
 
     [Fact]
